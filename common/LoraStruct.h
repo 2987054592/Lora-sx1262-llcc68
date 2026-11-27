@@ -83,6 +83,9 @@ typedef enum {
                                   LORA_IRQ_HEADER_VALID | LORA_IRQ_HEADER_ERR |
                                   LORA_IRQ_CRC_ERR | LORA_IRQ_CAD_DONE |
                                   LORA_IRQ_CAD_DETECTED | LORA_IRQ_TIMEOUT), /**< 驱动定义的全部中断（0x03FF） */
+    /**< 终止类事件:只映射这些到 DIO1,避免包传输中途读 SPI */
+    LORA_IRQ_TERMINAL          = (LORA_IRQ_TX_DONE | LORA_IRQ_RX_DONE |
+                                  LORA_IRQ_HEADER_ERR | LORA_IRQ_CRC_ERR | LORA_IRQ_TIMEOUT),
 } lora_irq_mask_t;
 
 /* ---- 业务阶段 ---- */
@@ -209,7 +212,7 @@ struct _LoraInstance {
 
     void               *context;  /**< sx1262_handle_t / llcc68_handle_t */
     ap_lora_runtime_t  *rt;       /**< 专属运行时（1:1） */
-    TaskHandle_t        task;     /**< 专属任务句柄 */
+    TaskHandle_t        task;     /**< 芯片专属业务任务(读包/参数调度),不是中断标记任务 */
     SemaphoreHandle_t   irq_sem;  /**< DIO1 信号量 */
 
     uint8_t  *rx_buf;             /**< 接收缓冲 */

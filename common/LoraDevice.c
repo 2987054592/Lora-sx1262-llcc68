@@ -15,6 +15,18 @@
 #include "driver_sx1262_interface.h"
 
 uint8_t lora_driver_bind(LoraInstance *inst, void *handle) {
+    /* 先做一次厂商规格的长复位(50ms 低 / 20ms 高),避免芯片停在 BUSY 卡死态 */
+    if (inst->chip == LORA_CHIP_SX1262) {
+        HAL_GPIO_WritePin(SX_REST_GPIO_Port, SX_REST_Pin, GPIO_PIN_RESET);
+        HAL_Delay(50);
+        HAL_GPIO_WritePin(SX_REST_GPIO_Port, SX_REST_Pin, GPIO_PIN_SET);
+        HAL_Delay(20);
+    } else {
+        HAL_GPIO_WritePin(LC68_REST_GPIO_Port, LC68_REST_Pin, GPIO_PIN_RESET);
+        HAL_Delay(50);
+        HAL_GPIO_WritePin(LC68_REST_GPIO_Port, LC68_REST_Pin, GPIO_PIN_SET);
+        HAL_Delay(20);
+    }
     switch (inst->chip) {
         case LORA_CHIP_SX1262: {
             sx1262_handle_t *h = (sx1262_handle_t *)handle;
@@ -75,16 +87,17 @@ uint8_t lora_radio_config(LoraInstance *inst) {
 
             sx1262_set_standby(h, SX1262_CLOCK_SOURCE_XTAL_32MHZ);
             sx1262_set_stop_timer_on_preamble(h, SX1262_BOOL_FALSE);
-            sx1262_set_regulator_mode(h, SX1262_REGULATOR_MODE_DC_DC_LDO);
-            sx1262_set_pa_config(h, 0x02, 0x03);                          /* +17dBm */
+            sx1262_set_regulator_mode(h, SX1262_REGULATOR_MODE_DC_DC_LDO);  /* 与已验证配置一致:DC-DC + LDO */
+            sx1262_set_pa_config(h, 0x04, 0x07);                          /* 支持到 +22dBm */
             sx1262_set_rx_tx_fallback_mode(h, SX1262_RX_TX_FALLBACK_MODE_STDBY_XOSC);
             sx1262_clear_irq_status(h, LORA_IRQ_ALL);
-            /* DIO1 全开：CAD/TX/RX 完成都走同一根 DIO1 进 EXTI */
-            sx1262_set_dio_irq_params(h, LORA_IRQ_ALL, LORA_IRQ_ALL, LORA_IRQ_NONE, LORA_IRQ_NONE);
+            /* DIO1 只映射终止类事件:避免在包传输过程中读 SPI(会被射频干扰) */
+            sx1262_set_dio_irq_params(h, LORA_IRQ_TERMINAL, LORA_IRQ_TERMINAL,
+                                      LORA_IRQ_NONE, LORA_IRQ_NONE);
             if (sx1262_set_packet_type(h, SX1262_PACKET_TYPE_LORA) != 0) {
                 return 1;   /* 切 LoRa 模式失败 */
             }
-            sx1262_set_tx_params(h, 17, SX1262_RAMP_TIME_10US);           /* 17dBm */
+            sx1262_set_tx_params(h, 10, SX1262_RAMP_TIME_3400US);         /* +10dBm,3400us 斜坡(已验证值) */
             sx1262_set_buffer_base_address(h, 0x00, 0x00);
             sx1262_set_lora_symb_num_timeout(h, 0);
             sx1262_set_ocp(h, 0x38);                                      /* 140mA */
@@ -96,14 +109,16 @@ uint8_t lora_radio_config(LoraInstance *inst) {
             llcc68_set_standby(h, LLCC68_CLOCK_SOURCE_XTAL_32MHZ);
             llcc68_set_stop_timer_on_preamble(h, LLCC68_BOOL_FALSE);
             llcc68_set_regulator_mode(h, LLCC68_REGULATOR_MODE_DC_DC_LDO);
-            llcc68_set_pa_config(h, 0x02, 0x03);                          /* +17dBm */
+            llcc68_set_pa_config(h, 0x04, 0x07);                          /* 支持到 +22dBm */
             llcc68_set_rx_tx_fallback_mode(h, LLCC68_RX_TX_FALLBACK_MODE_STDBY_XOSC);
             llcc68_clear_irq_status(h, LORA_IRQ_ALL);
-            llcc68_set_dio_irq_params(h, LORA_IRQ_ALL, LORA_IRQ_ALL, LORA_IRQ_NONE, LORA_IRQ_NONE);
+            /* 接收侧必须把终止类事件映射到 DIO1,否则中断模式收不到 */
+            llcc68_set_dio_irq_params(h, LORA_IRQ_TERMINAL, LORA_IRQ_TERMINAL,
+                                      LORA_IRQ_NONE, LORA_IRQ_NONE);
             if (llcc68_set_packet_type(h, LLCC68_PACKET_TYPE_LORA) != 0) {
                 return 1;
             }
-            llcc68_set_tx_params(h, 17, LLCC68_RAMP_TIME_10US);           /* 17dBm */
+            llcc68_set_tx_params(h, 10, LLCC68_RAMP_TIME_3400US);         /* +10dBm,3400us 斜坡(已验证值) */
             llcc68_set_buffer_base_address(h, 0x00, 0x00);
             llcc68_set_lora_symb_num_timeout(h, 0);
             llcc68_set_ocp(h, 0x38);                                      /* 140mA */
@@ -137,7 +152,7 @@ uint8_t lora_apply_config(LoraInstance *inst) {
                 (sx1262_lora_cad_exit_mode_t)inst->cad.exit_mode,
                 inst->cad.timeout));
 
-            CK(sx1262_set_tx_params(h, 0, SX1262_RAMP_TIME_10US));
+            CK(sx1262_set_tx_params(h, 10, SX1262_RAMP_TIME_3400US));
             CK(sx1262_frequency_convert_to_register(h,inst->rf.freq_hz,&frf_reg));
             CK(sx1262_set_rf_frequency(h, frf_reg));
             CK(sx1262_set_lora_sync_word(h, inst->rf.sync_word));
@@ -164,7 +179,7 @@ uint8_t lora_apply_config(LoraInstance *inst) {
                 (llcc68_lora_cad_exit_mode_t)inst->cad.exit_mode,
                 inst->cad.timeout));
 
-            CK(llcc68_set_tx_params(hs, 0, LLCC68_RAMP_TIME_10US));
+            CK(llcc68_set_tx_params(hs, 10, LLCC68_RAMP_TIME_3400US));
 
             CK(llcc68_frequency_convert_to_register(hs,inst->rf.freq_hz,&frf_regs));
             CK(llcc68_set_rf_frequency(hs, frf_regs));

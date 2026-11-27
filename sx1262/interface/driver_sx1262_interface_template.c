@@ -75,24 +75,40 @@ uint8_t sx1262_interface_spi_deinit(void)
  *             - 1 write read failed
  * @note       none
  */
+/* 等待 BUSY 拉低(与厂商参考实现一致);芯片忙时不接受时钟 */
+static void sx_wait_busy(void)
+{
+    uint32_t t0 = HAL_GetTick();
+    while (HAL_GPIO_ReadPin(SX_BUSY_GPIO_Port, SX_BUSY_Pin) == GPIO_PIN_SET)
+    {
+        if (HAL_GetTick() - t0 > 200)
+        {
+            break;
+        }
+    }
+}
+
 uint8_t sx1262_interface_spi_write_read(uint8_t *in_buf, uint32_t in_len,
                                         uint8_t *out_buf, uint32_t out_len)
 {
     HAL_StatusTypeDef st = HAL_OK;
 
+    sx_wait_busy();
     HAL_GPIO_WritePin(SX_CS_GPIO_Port, SX_CS_Pin, GPIO_PIN_RESET);
     if (out_buf == NULL || out_len == 0)
     {
-        /* pure write: send command + data */
+        /* 纯写:整条命令一次发完,必须等芯片处理完(BUSY 拉低)再抬高 CS */
         st = HAL_SPI_Transmit(&hspi2, in_buf, in_len, HAL_MAX_DELAY);
+        sx_wait_busy();
     }
     else
     {
-        /* command + read back: send command, then clock out data on the
-         * same CS low period (SX126x half-duplex protocol). */
+        /* 读:命令一次发完,等 BUSY 拉低后读数据;首字节是芯片状态,
+         * 正好是驱动约定的 out_buf[0],不要额外再抢一字节。 */
         st = HAL_SPI_Transmit(&hspi2, in_buf, in_len, HAL_MAX_DELAY);
         if (st == HAL_OK)
         {
+            sx_wait_busy();
             st = HAL_SPI_Receive(&hspi2, out_buf, out_len, HAL_MAX_DELAY);
         }
     }

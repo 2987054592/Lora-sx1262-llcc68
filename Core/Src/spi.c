@@ -78,7 +78,7 @@ void MX_SPI2_Init(void)
   hspi2.Init.CLKPolarity = SPI_POLARITY_LOW;
   hspi2.Init.CLKPhase = SPI_PHASE_1EDGE;
   hspi2.Init.NSS = SPI_NSS_SOFT;
-  hspi2.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_8;
+  hspi2.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_32;
   hspi2.Init.FirstBit = SPI_FIRSTBIT_MSB;
   hspi2.Init.TIMode = SPI_TIMODE_DISABLE;
   hspi2.Init.CRCCalculation = SPI_CRCCALCULATION_DISABLE;
@@ -91,6 +91,45 @@ void MX_SPI2_Init(void)
 
   /* USER CODE END SPI2_Init 2 */
 
+}
+/* SPI3 init function */
+SPI_HandleTypeDef hspi3;
+
+/* LLCC68 走 SPI3:SCK=PB3 MISO=PB4 MOSI=PB5 */
+void MX_SPI3_Init(void)
+{
+  GPIO_InitTypeDef gi = {0};
+
+  __HAL_RCC_SPI3_CLK_ENABLE();
+  __HAL_RCC_GPIOB_CLK_ENABLE();
+
+#if defined(__HAL_AFIO_REMAP_SWJ_NOJTAG)
+  __HAL_AFIO_REMAP_SWJ_NOJTAG();                 /* 释放 PB3/PB4(JTAG),保留 SWD 下载 */
+#endif
+
+  gi.Pin = GPIO_PIN_3 | GPIO_PIN_4 | GPIO_PIN_5;
+  gi.Mode = GPIO_MODE_AF_PP;
+  gi.Pull = GPIO_NOPULL;
+  gi.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
+  gi.Alternate = GPIO_AF6_SPI3;
+  HAL_GPIO_Init(GPIOB, &gi);
+
+  hspi3.Instance = SPI3;
+  hspi3.Init.Mode = SPI_MODE_MASTER;
+  hspi3.Init.Direction = SPI_DIRECTION_2LINES;
+  hspi3.Init.DataSize = SPI_DATASIZE_8BIT;
+  hspi3.Init.CLKPolarity = SPI_POLARITY_LOW;
+  hspi3.Init.CLKPhase = SPI_PHASE_1EDGE;
+  hspi3.Init.NSS = SPI_NSS_SOFT;
+  hspi3.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_32;
+  hspi3.Init.FirstBit = SPI_FIRSTBIT_MSB;
+  hspi3.Init.TIMode = SPI_TIMODE_DISABLE;
+  hspi3.Init.CRCCalculation = SPI_CRCCALCULATION_DISABLE;
+  hspi3.Init.CRCPolynomial = 10;
+  if (HAL_SPI_Init(&hspi3) != HAL_OK)
+  {
+    Error_Handler();
+  }
 }
 /* SPI5 init function */
 void MX_SPI5_Init(void)

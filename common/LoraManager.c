@@ -1,44 +1,43 @@
-﻿//
+//
 // Created by 114514 on 2026/11/19.
 //
 
 #include "LoraManager.h"
 
 #include "cmsis_os2.h"
-#include "driver_llcc68.h"
+#include "main.h"
 #include "driver_sx1262.h"
-#include "spi.h"
-
-extern osThreadId_t Sx1262IrqTaskHandle;
-extern osThreadId_t Llcc68IrqTaskHandle;
-static sx1262_handle_t s_sx1262_h;
-static llcc68_handle_t s_llcc68_h;
-
-static LoraInstance s_sx1262_inst;
-static LoraInstance s_llcc68_inst;
-
-/* 各自独立回调：驱动 receive_callback 不带实例参数，必须按芯片分开 */
-static void lora_llcc68_event(uint16_t type, uint8_t *buf, uint16_t len) {
-    if (type == LLCC68_IRQ_RX_DONE) {
-        uint8_t r1, r2, r3; float a, b, c;
-        llcc68_get_lora_packet_status(lora_get_llcc68()->context, &r1, &r2, &r3, &a, &b, &c);
-        printf("LLCC68 RX len=%u rssi=%d snr=%d\r\n", len, -(r1 >> 1), (int8_t)r2 / 4);
-        if (len > 0) printf("data: %.*s\r\n", len, buf);
-        lora_start_rx(lora_get_llcc68());
-    }
-}
-
-static void lora_sx1262_event(uint16_t type, uint8_t *buf, uint16_t len) {
-    if (type == SX1262_IRQ_RX_DONE) {
-        uint8_t r1, r2, r3; float a, b, c;
-        sx1262_get_lora_packet_status(lora_get_sx1262()->context, &r1, &r2, &r3, &a, &b, &c);
-        printf("SX1262 RX len=%u rssi=%d snr=%d\r\n", len, -(r1 >> 1), (int8_t)r2 / 4);
-        if (len > 0) printf("data: %.*s\r\n", len, buf);
-        lora_start_rx(lora_get_sx1262());
-    }
-}
+#include "driver_llcc68.h"
+#include <stdio.h>
+#include <string.h>
 
 
+/* 由 FreeRtosHandler.c 创建的任务句柄 */
+extern osThreadId_t Llcc68IrqTaskHandle;    /* IRQ 任务:读数据(STANDBY + 读 FIFO + 重挂) */
+extern osThreadId_t Llcc68ChipTaskHandle;   /* LLCC68 芯片专属任务(= RX 业务任务) */
+
+/* ---------------------------- 固定参数(扫描表里没有的) -------------------- */
+#define LORA_PAYLOAD          "VENDOR-HELLO"   /* 测试负载 */
+#define LORA_PAYLOAD_LEN      12               /* 负载长度(显式包头会写入) */
+#define LORA_SYNC_WORD        0x1424           /* LoRa 公共同步字(收发一致) */
+#define LORA_RX_GAIN          0x94             /* 接收增益:默认 boost 档 */
+#define LORA_PREAMBLE_SYMBOLS 8                /* 前导码 8 个符号(扫描表不含此项) */
+
+/* ---------------------------- 统计量 ---------------------------- */
+volatile uint32_t g_tx_total = 0;   /* 已发总包数 */
+volatile uint32_t g_rx_ok    = 0;   /* 收到且校验通过的包数 */
+volatile uint32_t g_exti_cnt = 0;   /* DIO1 中断触发次数(诊断用) */
+
+/* IRQ 任务取到的包,通过任务通知交给业务任务(通知本身即内存屏障) */
+uint8_t  g_rx_buf[32];
+uint16_t g_rx_len   = 0;
+uint8_t  g_rx_valid = 0;
+
+/* 两颗芯片的实例与 LibDriver 句柄 */
+static LoraInstance    s_sx1262_inst;
+static LoraInstance    s_llcc68_inst;
+static sx1262_handle_t s_sx1262_handle;
+static llcc68_handle_t s_llcc68_handle;
 
 LoraInstance *lora_get_sx1262(void) {
     return &s_sx1262_inst;
@@ -48,83 +47,176 @@ LoraInstance *lora_get_llcc68(void) {
     return &s_llcc68_inst;
 }
 
-/* EXTI 引脚 -> 对应芯片 IRQ 处理。SX_IQ / LC_IQ 定义在 main.h */
-void lora_irq_dispatch(uint16_t GPIO_Pin) {
-    BaseType_t xHigherPriorityTaskWoken  = pdFALSE;
-    if (GPIO_Pin == SX_IQ_Pin) {
-        vTaskNotifyGiveFromISR(Sx1262IrqTaskHandle,&xHigherPriorityTaskWoken);
-    }else if (GPIO_Pin == LC_IQ_Pin) {
-        vTaskNotifyGiveFromISR(Llcc68IrqTaskHandle,&xHigherPriorityTaskWoken);
+/* 从扫描表里挑一条作为默认工作参数(SF9 / BW125 / CR4-6,与调试验证过的组合一致)。
+ * 找不到就退回表首项。收发两颗芯片必须用同一条,否则解调不了。 */
+static const lora_scan_item_t *lora_pick_default_item(void) {
+    for (uint16_t i = 0; i < g_lora_sx1262_scan_table_len; i++) {
+        const lora_scan_item_t *it = &g_lora_sx1262_scan_table[i];
+        if (it->sf == LORA_SF_9 && it->bw == LORA_BW_125K && it->cr == LORA_CR_4_6) {
+            return it;
+        }
     }
-    portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
+    return &g_lora_sx1262_scan_table[0];
 }
 
-/* 覆盖 HAL 弱回调：HAL_GPIO_EXTI_IRQHandler 会回这里，转发到驱动侧
- * sx1262_irq_handler 置位 cad_done/tx_done 等标志；已是中断上下文，勿加 printf */
+/* LibDriver 的接收回调:在 llcc68_irq_handler() 内部被调用(IRQ 任务上下文)。
+ * 只有 RX_DONE 且带负载时才保存数据,其余事件(前导/同步字/CRC 错/超时)忽略。 */
+static void lora_rx_callback(uint16_t type, uint8_t *buf, uint16_t len) {
+    if (type != LORA_IRQ_RX_DONE || buf == NULL || len == 0) {
+        return;
+    }
+    if (len > sizeof(g_rx_buf)) {
+        len = sizeof(g_rx_buf);
+    }
+    memcpy(g_rx_buf, buf, len);
+    g_rx_len   = len;
+    g_rx_valid = (len >= LORA_PAYLOAD_LEN &&
+                  memcmp(buf, LORA_PAYLOAD, LORA_PAYLOAD_LEN) == 0) ? 1 : 0;
+}
+
+/* DIO1 的硬件中断入口(HAL 弱符号,由 EXTI 中断服务程序调用)。
+ * ISR 里只做最短的事:通知 IRQ 任务去读数据,绝不做 SPI。
+ * 任务链:ISR -> Llcc68IrqTask(读数据) -> Llcc68ChipTask / LoraTestTask(只做业务)。 */
 void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin) {
-    lora_irq_dispatch(GPIO_Pin);
+    BaseType_t woken = pdFALSE;
+
+    if (GPIO_Pin == LC_IQ_Pin) {
+        g_exti_cnt++;
+        if (Llcc68IrqTaskHandle != NULL) {
+            vTaskNotifyGiveFromISR((TaskHandle_t)Llcc68IrqTaskHandle, &woken);
+        }
+        portYIELD_FROM_ISR(woken);
+    }
 }
 
+/* 初始化两颗芯片并进入连续接收。
+ * 由 LoraInitTask 在创建 LoraTestTask 之前调用一次;返回 0 = 成功。 */
 uint8_t LoraInit(void) {
-    /* ---------- SX1262 ---------- */
-    s_sx1262_inst.chip = LORA_CHIP_SX1262;
-    s_sx1262_inst.callBack = lora_sx1262_event;
-    if (lora_driver_bind(&s_sx1262_inst, &s_sx1262_h) != 0) {
+    const lora_scan_item_t *it = lora_pick_default_item();
+
+    /* 回调必须在 bind 之前挂好(驱动会把 inst->callBack 拷进 handle,
+     * 且 LibDriver 的 init 会检查回调非空;TX 侧不会真正收到包) */
+    s_sx1262_inst.chip     = LORA_CHIP_SX1262;
+    s_llcc68_inst.chip     = LORA_CHIP_LLCC68;
+    s_sx1262_inst.callBack = lora_rx_callback;
+    s_llcc68_inst.callBack = lora_rx_callback;
+
+    /* 实例上的 task = "芯片专属业务任务"(不是中断标记任务):
+     *   RX(LLCC68):Llcc68ChipTask 负责读包,后续扫描范围调度也在这里
+     *   TX(SX1262):业务任务在 LoraTest 启动时自绑定 */
+    s_llcc68_inst.task = (TaskHandle_t)Llcc68ChipTaskHandle;
+    if (s_llcc68_inst.task == NULL) {
+        return 6;   /* 芯片专属任务还没创建,无法挂接收 */
+    }
+
+    /* 1) 绑定句柄(LINK 宏 + 底层 init),内部会做长复位 */
+    if (lora_driver_bind(&s_sx1262_inst, &s_sx1262_handle) != 0) {
         return 1;
     }
-    if (lora_radio_config(&s_sx1262_inst) != 0) {
+    if (lora_driver_bind(&s_llcc68_inst, &s_llcc68_handle) != 0) {
         return 2;
     }
 
-    /* ---------- LLCC68 ---------- */
-    s_llcc68_inst.chip = LORA_CHIP_LLCC68;
-    s_llcc68_inst.callBack = lora_llcc68_event;
-    if (lora_driver_bind(&s_llcc68_inst, &s_llcc68_h) != 0) {
+    /* 2) 一次性模式配置:LoRa、DIO1 终止类事件、PA、缓冲基址等 */
+    if (lora_radio_config(&s_sx1262_inst) != 0) {
         return 3;
     }
     if (lora_radio_config(&s_llcc68_inst) != 0) {
         return 4;
     }
 
+    /* 3) 工作参数来自扫描表(频率/SF/BW/CR/CRC/IQ/负载长度),收发同一条 */
+    lora_load_scan_item(&s_sx1262_inst, it);
+    lora_load_scan_item(&s_llcc68_inst, it);
+    /* 扫描表没有的项:前导码、显式包头、同步字、接收增益 */
+    s_sx1262_inst.pkt.preamble_len = LORA_PREAMBLE_SYMBOLS;
+    s_llcc68_inst.pkt.preamble_len = LORA_PREAMBLE_SYMBOLS;
+    s_sx1262_inst.pkt.header       = LORA_HEADER_EXPLICIT;
+    s_llcc68_inst.pkt.header       = LORA_HEADER_EXPLICIT;
+    s_sx1262_inst.rf.sync_word = LORA_SYNC_WORD;
+    s_llcc68_inst.rf.sync_word = LORA_SYNC_WORD;
+    s_llcc68_inst.rf.rx_gain   = LORA_RX_GAIN;
+
+    /* 4) 切接收通路并进入连续接收(内部会 apply_config 并拉 LC68_RX) */
+    if (lora_start_rx(&s_llcc68_inst) != 0) {
+        return 5;
+    }
     return 0;
 }
-void loraTestSetup(LoraInstance *inst,const lora_scan_item_t *table,uint16_t idx) {
-    lora_load_scan_item(inst,&table[idx]);
 
-    inst->mod.ldro         = LORA_LDRO_DISABLE;   /* SF7/125K 符号时间 ~1ms，不需要低速优化 */
-    inst->pkt.preamble_len = 8;
-    inst->pkt.header       = LORA_HEADER_EXPLICIT;
-    inst->rf.sync_word     = 0x3444;
-    inst->rf.rx_gain       = 0x94;
-    inst->cad.det_peak     = 10;                  /* 只收发不用 CAD，给个常规值即可 */
-    inst->cad.det_min      = 10;
-    inst->cad.exit_mode    = LORA_CAD_EXIT_ONLY;
-    inst->cad.timeout      = 0;
-}
-void LoraTest(void) {
-    loraTestSetup(&s_llcc68_inst, g_lora_llcc68_scan_table, 0);
-    loraTestSetup(&s_sx1262_inst, g_lora_sx1262_scan_table, 0);
+/* 在 Llcc68IrqTask(IRQ 任务)中被调用:只负责"读数据"。
+ * 职责:STANDBY -> 读 FIFO -> 重挂接收 -> 通知业务任务。
+ * 不做业务处理、不打印(业务归业务任务)。
+ *
+ * 关键点(踩过的坑):LibDriver 的 llcc68_irq_handler() 在 RX_DONE 分支里
+ * 直接读 FIFO,并不会先切 STANDBY。若在 RX continuous 下直接读,会出现:
+ *   - 只读到前几个字节,后面是脏数据;
+ *   - 同一次处理里的第二次 SPI 事务全是垃圾;
+ *   - 数据起始位置随包累积偏移("OR-HELLO" / "ELLOVEN")。
+ * 所以必须在这里手动 set_standby -> irq_handler -> continuous_receive。 */
+void lora_rx_receive(void) {
+    /* 清上一次的结果,避免这次没有 RX_DONE 时误用旧值 */
+    g_rx_len   = 0;
+    g_rx_valid = 0;
 
-    /* SX1262(SPI2):接收 */
-    lora_set_idle(&s_sx1262_inst);
-    lora_apply_config(&s_sx1262_inst);
-    if (lora_start_rx(&s_sx1262_inst) != 0) {
-        printf("SX1262 start rx failed\r\n");
+    lora_set_idle(&s_llcc68_inst);        /* STANDBY_RC:静止状态下读 FIFO */
+    lora_irq_handler(&s_llcc68_inst);     /* 清 IRQ + 读 buffer -> lora_rx_callback */
+    lora_start_rx(&s_llcc68_inst);        /* 重新进入连续接收,准备下一包 */
+
+    /* 数据已存到 g_rx_buf/g_rx_len/g_rx_valid,通知业务任务去处理 */
+    if (s_llcc68_inst.task != NULL) {
+        xTaskNotifyGive(s_llcc68_inst.task);   /* RX 业务任务 */
     }
+    if (s_sx1262_inst.task != NULL) {
+        xTaskNotifyGive(s_sx1262_inst.task);   /* TX 业务任务(用于丢包统计/节奏) */
+    }
+}
 
-    /* LLCC68(SPI1):发射 */
-    lora_set_idle(&s_llcc68_inst);
-    lora_apply_config(&s_llcc68_inst);
+/* 在 Llcc68ChipTask(RX 业务任务)中被调用:只做业务。
+ * 业务暂未实现,先打印 IRQ 任务交过来的数据;后续解析/上报/扫描都加在这里。 */
+void lora_chip_process(void) {
+    if (g_rx_valid) {
+        g_rx_ok++;
+        printf("RX OK len=%u data=%.*s\r\n", (unsigned)g_rx_len, 12, (const char *)g_rx_buf);
+    } else {
+        printf("RX bad len=%u\r\n", (unsigned)g_rx_len);
+    }
+}
 
-    llcc68_handle_t *hl = (llcc68_handle_t *)s_llcc68_inst.context;
-    uint8_t msg[] = "hello-lo";
+/* 业务任务主循环:发一包 -> 等 IRQ 任务的二次通知 -> 统计。
+ * 注意:两颗芯片已经在 LoraInit() 里初始化完毕,这里不再做任何初始化。 */
+void LoraTest(void) {
+    uint8_t msg[] = LORA_PAYLOAD;
+    const uint8_t msg_len = sizeof(msg) - 1;
+
+    /* 业务任务把自己登记为 SX1262 的专属任务(接收侧由芯片任务通知它) */
+    s_sx1262_inst.task = xTaskGetCurrentTaskHandle();
+
+    printf("\r\nLoRa LibDriver IRQ-driven loop start\r\n");
+
     for (;;) {
-        hl->tx_done = 0;
-        if (lora_send(&s_llcc68_inst, msg, sizeof(msg) - 1) != 0) {
-            printf("LLCC68 send failed\r\n");
+        /* 1) 发送前把包头长度设成实际负载长度
+         *    (lora_send 内部用 inst->pkt.payload_len 写显式包头) */
+        s_sx1262_inst.pkt.payload_len = msg_len;
+        /* 清掉上一轮可能残留的通知,保证这次等的是本包 */
+        ulTaskNotifyTake(pdTRUE, 0);
+        if (lora_send(&s_sx1262_inst, msg, msg_len) != 0) {
+            printf("TX FAIL (tx=%u)\r\n", (unsigned)g_tx_total);
         }
-        for (int i = 0; i < 500 && hl->tx_done == 0; i++) vTaskDelay(1);
-        printf("LLCC68 TX done=%u %s\r\n", (unsigned)hl->tx_done, hl->tx_done ? "OK" : "TIMEOUT");
-        vTaskDelay(pdMS_TO_TICKS(1000));
+        g_tx_total++;
+
+        /* 2) 等 IRQ 任务的"二次通知":收到 = 这包处理完了,超时 = 没有中断。
+         *    接收结果的打印在 lora_rx_receive() 里,这里只负责节奏和丢包统计。 */
+        if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(500)) == 0) {
+            printf("RX MISS (tx=%u ok=%u)\r\n", (unsigned)g_tx_total, (unsigned)g_rx_ok);
+        }
+
+        /* 3) 统计输出 */
+        if ((g_tx_total % 10) == 0) {
+            printf("STAT tx=%u rxok=%u exti=%u (%u%%)\r\n", (unsigned)g_tx_total,
+                   (unsigned)g_rx_ok, (unsigned)g_exti_cnt,
+                   (unsigned)(100UL * g_rx_ok / g_tx_total));
+        }
+        vTaskDelay(pdMS_TO_TICKS(200));
     }
 }

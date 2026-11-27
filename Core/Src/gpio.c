@@ -108,7 +108,7 @@ void MX_GPIO_Init(void)
   /*Configure GPIO pins : SX_BUSY_Pin LC68_BUSY_Pin */
   GPIO_InitStruct.Pin = SX_BUSY_Pin|LC68_BUSY_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_INPUT;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Pull = GPIO_PULLDOWN;   /* 下拉,避免 BUSY 线浮空被射频噪声读成"忙" */
   HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
 
   /*Configure GPIO pin : LED_Pin */
@@ -120,7 +120,7 @@ void MX_GPIO_Init(void)
 
   /*Configure GPIO pins : SX_IQ_Pin LC_IQ_Pin */
   GPIO_InitStruct.Pin = SX_IQ_Pin|LC_IQ_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_IT_RISING;
+  GPIO_InitStruct.Mode = GPIO_MODE_IT_RISING;   /* DIO1 事件拉高,清 IRQ 后回低:上升沿=1 次事件 */
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   HAL_GPIO_Init(GPIOC, &GPIO_InitStruct);
 

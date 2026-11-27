@@ -97,6 +97,7 @@ int main(void)
   MX_IWDG_Init();
   MX_SPI1_Init();
   MX_SPI2_Init();
+  MX_SPI3_Init();
   MX_USART6_UART_Init();
   MX_SPI5_Init();
   /* USER CODE BEGIN 2 */

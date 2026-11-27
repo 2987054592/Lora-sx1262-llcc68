@@ -73,18 +73,18 @@ const osThreadAttr_t EthTcpProcessTask_attributes = {
 
 
 
-//irq中断任务
-osThreadId_t Llcc68IrqTaskHandle;
-osThreadId_t Sx1262IrqTaskHandle;
-const osThreadAttr_t Sx1262IrqTask_attributes = {
-    .name = "Sx1262IrqTask",
-    .stack_size = 1024 * 4,
-    .priority = osPriorityAboveNormal,
-};
+//lora 任务:1 个 IRQ 读数据任务 + 1 个 RX 业务任务(+ 1 个 TX 业务任务在别处)
+osThreadId_t Llcc68IrqTaskHandle;    /* IRQ 任务:读数据(SPI) */
+osThreadId_t Llcc68ChipTaskHandle;   /* LLCC68 芯片专属任务:只做业务 */
 const osThreadAttr_t Llcc68IrqTask_attributes = {
     .name = "Llcc68IrqTask",
     .stack_size = 1024 * 4,
     .priority = osPriorityAboveNormal
+};
+const osThreadAttr_t Llcc68ChipTask_attributes = {
+    .name = "Llcc68ChipTask",
+    .stack_size = 1024 * 4,
+    .priority = osPriorityNormal
 };
 
 
@@ -187,31 +187,37 @@ void UsartTask(void *argument) {
     InitUsart();
     UsartDataProcess();   /* 内部阻塞等信号量 + 非阻塞取数据 */
 }
+/* IRQ 任务:只负责读数据。
+ *   - ISR 通知本任务
+ *   - lora_rx_receive():STANDBY -> 读 FIFO -> 重挂接收
+ *   - 读完通知业务任务,本任务不碰业务 */
 void Llcc68IrqTask(void *argument) {
     for (;;) {
-        ulTaskNotifyTake(pdTRUE,pdMS_TO_TICKS(1000));
-        LoraInstance * lora_instance = lora_get_llcc68();
-        lora_irq_handler(lora_instance);
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);   /* 等 DIO1 中断 */
+        lora_rx_receive();                         /* 只读数据(SPI 只在这里做) */
     }
 }
 
-void Sx1262IrqTask(void *argument) {
+/* LLCC68 芯片专属任务(= RX 业务任务):只做业务,不读 SPI。
+ * 数据由 IRQ 任务读好放在 g_rx_buf/g_rx_len/g_rx_valid 里。 */
+void Llcc68ChipTask(void *argument) {
+    lora_get_llcc68()->task = xTaskGetCurrentTaskHandle();   /* 登记自己为业务任务 */
     for (;;) {
-        ulTaskNotifyTake(pdTRUE,pdMS_TO_TICKS(1000));
-        LoraInstance * lora_instance = lora_get_sx1262();
-        lora_irq_handler(lora_instance);
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);   /* 等 IRQ 任务的通知 */
+        lora_chip_process();                       /* 业务处理(暂只打印/统计) */
     }
 }
 
 void CreateIrqTask(void *argument) {
-    Sx1262IrqTaskHandle = osThreadNew(Sx1262IrqTask,NULL,&Sx1262IrqTask_attributes);
-    if (Sx1262IrqTaskHandle == NULL) {
-        printf("SX1262 IRQ CREATE FAILED  free=%d\r\n", (int)xPortGetFreeHeapSize());
+    /* 业务任务先创建:LoraInit 会把它写进 inst->task,ISR/IRQ 任务据此转发通知 */
+    Llcc68ChipTaskHandle = osThreadNew(Llcc68ChipTask, NULL, &Llcc68ChipTask_attributes);
+    if (Llcc68ChipTaskHandle == NULL) {
+        printf("LLCC68 CHIP CREATE FAILED  free=%d\r\n", (int)xPortGetFreeHeapSize());
     }
-    uint16_t ux_task_get_stack_high_water_mark2 = uxTaskGetStackHighWaterMark2(Sx1262IrqTaskHandle);
-    printf("SX1262 IRQ STACK HIGH WATER MARK: %d\r\n", ux_task_get_stack_high_water_mark2);
+    uint16_t ux_task_get_stack_high_water_mark2 = uxTaskGetStackHighWaterMark2(Llcc68ChipTaskHandle);
+    printf("LLCC68 CHIP STACK HIGH WATER MARK: %d\r\n", ux_task_get_stack_high_water_mark2);
 
-    Llcc68IrqTaskHandle = osThreadNew(Llcc68IrqTask,NULL,&Llcc68IrqTask_attributes);
+    Llcc68IrqTaskHandle = osThreadNew(Llcc68IrqTask, NULL, &Llcc68IrqTask_attributes);
     if (Llcc68IrqTaskHandle == NULL) {
         printf("LLCC68 IRQ CREATE FAILED  free=%d\r\n", (int)xPortGetFreeHeapSize());
     }

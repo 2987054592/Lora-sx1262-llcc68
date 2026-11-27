@@ -94,20 +94,24 @@ uint8_t llcc68_interface_spi_write_read(uint8_t *in_buf, uint32_t in_len,
 
     lc68_wait_busy();
     HAL_GPIO_WritePin(LC68_CS_GPIO_Port, LC68_CS_Pin, GPIO_PIN_RESET);
+
     if (out_buf == NULL || out_len == 0)
     {
-        /* pure write: send command + data */
-        st = HAL_SPI_Transmit(&hspi1, in_buf, in_len, HAL_MAX_DELAY);
+        /* 纯写:整条命令一次发完,必须等芯片处理完(BUSY 拉低)再抬高 CS。
+         * 忙时抬高 CS 会让芯片把命令当成被中止,SetRx 等命令会进入异常态。 */
+        st = HAL_SPI_Transmit(&hspi3, in_buf, in_len, HAL_MAX_DELAY);
+        lc68_wait_busy();
     }
     else
     {
-        /* command + read back: send command, then clock out data on the
-         * same CS low period (SX126x half-duplex protocol). */
-        st = HAL_SPI_Transmit(&hspi1, in_buf, in_len, HAL_MAX_DELAY);
+        /* 读:命令(opcode+地址)一次发完,等 BUSY 拉低后同一 CS 周期读数据。
+         * 芯片在数据阶段先输出 1 字节状态,正好是驱动约定的 out_buf[0],
+         * 因此这里必须原样读满 out_len,不要再额外抢一字节。 */
+        st = HAL_SPI_Transmit(&hspi3, in_buf, in_len, HAL_MAX_DELAY);
         if (st == HAL_OK)
         {
             lc68_wait_busy();
-            st = HAL_SPI_Receive(&hspi1, out_buf, out_len, HAL_MAX_DELAY);
+            st = HAL_SPI_Receive(&hspi3, out_buf, out_len, HAL_MAX_DELAY);
         }
     }
     HAL_GPIO_WritePin(LC68_CS_GPIO_Port, LC68_CS_Pin, GPIO_PIN_SET);
