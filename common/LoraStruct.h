@@ -168,11 +168,38 @@ typedef struct {
     uint32_t last_seen_ms;
 } lora_scan_result_t;
 
-/* ===== 433M 盲扫总表（定义在 LoraStruct.c） ===== */
-extern const lora_scan_item_t g_lora_sx1262_scan_table[];   /**< SX1262：SF5..12 × 3BW × 4CR，每频点 96 条 */
-extern const uint16_t         g_lora_sx1262_scan_table_len;
-extern const lora_scan_item_t g_lora_llcc68_scan_table[];   /**< LLCC68：SF5..11 × 3BW × 4CR，每频点 84 条 */
-extern const uint16_t         g_lora_llcc68_scan_table_len;
+/* ============================ 动态扫描配置（上位机下发，替代静态表） ============================ */
+/* 遍历顺序（已确认）：轮数 → 带宽分组(BW) → 组内SF → 频率（最内层）。
+ * 一轮 = freq 从 start 到 stop 全扫 → 换组内下一个 SF → … → 组内 SF 全换完
+ *        → 换下一个带宽分组 → 全部组合扫完计 1 轮。 */
+
+#define LORA_DYN_MAX_GROUP  4   /**< 带宽分组上限 */
+#define LORA_DYN_MAX_SF     8   /**< 单分组内 SF 集合上限 */
+#define LORA_DYN_MAX_ITEMS  2048/**< 动态展开总条目上限（idx 反推越界保护） */
+
+typedef struct {
+    uint8_t bw;         /**< 带宽 lora_bw_t */
+    uint8_t n_sf;       /**< 组内 SF 个数（裁剪后） */
+    uint8_t sf[8];      /**< SF 集合（裁剪后有效项） */
+} lora_scan_bw_group_t;
+
+typedef struct {
+    uint32_t freq_start;        /**< 起始频率 Hz */
+    uint32_t freq_stop;         /**< 终止频率 Hz */
+    uint32_t freq_step;         /**< CAD 步进 Hz（频率最内层间距） */
+    uint16_t exec_times;        /**< CAD 执行次数 = 全表遍历轮数上限（0=无限，仅控守用） */
+    uint8_t  n_group;           /**< 带宽分组数（≤LORA_DYN_MAX_GROUP） */
+    lora_scan_bw_group_t group[LORA_DYN_MAX_GROUP];
+    /* CAD 参数：SCAN 用默认值；MONITOR/GUARD 由命令单独下发覆盖 */
+    uint8_t  cad_symb_nb;       /**< CAD 符号数（lora_cad_sym_t） */
+    uint8_t  cad_det_peak;      /**< CAD 检出峰值 */
+    uint8_t  cad_det_min;       /**< CAD 最小检出值 */
+    uint32_t cad_timeout;       /**< CAD 超时 ms */
+    /* 派生量（解析后算好，状态机直接用） */
+    uint32_t n_freq;            /**< 频率点数 */
+    uint16_t group_total_sf;    /**< Σ 各分组 n_sf（每频点的组合数） */
+    uint16_t total;             /**< 一轮总数 = n_freq × group_total_sf */
+} lora_scan_config_t;
 
 /* ============================ 运行时（与实例双向指针互指，1:1） ============================ */
 /* runtime 只承载"业务状态机 + 数据"(phase/radio/running/扫描表与结果)，
@@ -185,9 +212,10 @@ struct _ap_lora_runtime {
     lora_phase_t phase;         /**< 业务阶段 */
     uint8_t      running;
 
-    const lora_scan_item_t *scan_table;    /**< 扫描计划表 */
-    lora_scan_result_t     *scan_result;   /**< 扫描结果表 */
-    uint16_t               table_len;
+    const lora_scan_item_t *scan_table;    /**< 【兼容字段】静态扫描表(未用,动态配置后恒为 NULL) */
+    lora_scan_config_t      dyn_cfg;       /**< 动态扫描配置(上位机下发 / 模拟下发,状态机唯一数据源) */
+    lora_scan_result_t     *scan_result;   /**< 扫描结果表(按 LORA_DYN_MAX_ITEMS 预留) */
+    uint16_t               table_len;      /**< 当前任务总条目 = dyn_cfg.total(cfg 载入后同步) */
     uint16_t               table_idx;      /**< 单游标：SCAN 扫描推进 / MONITOR/GUARD 固定 */
     uint16_t               lock_idx;       /**< 锁定项序号:MONITOR/GUARD 固定游标(SCAN 不用) */
     uint16_t               round_cnt;      /**< 当前累计轮数(MONITOR/GUARD 用) */

@@ -13,7 +13,8 @@
 //sx1262发送，llcc68接收
 
 static ap_lora_runtime_t  s_llcc68_rt;
-static lora_scan_result_t s_llcc68_result[672];   /* 对齐静态表最大长度 */
+static lora_scan_result_t s_llcc68_result[LORA_DYN_MAX_ITEMS];   /* 对齐动态配置最大条目 */
+lora_scan_config_t        s_scan_cfg;                            /* 当前 SCAN 配置快照(回 SCAN 循环用) */
 
 /* 由 FreeRtosHandler.c 创建的任务句柄 */
 extern osThreadId_t Llcc68IrqTaskHandle;    /* IRQ 任务:读数据(STANDBY + 读 FIFO + 重挂) */
@@ -51,17 +52,12 @@ LoraInstance *lora_get_llcc68(void) {
     return &s_llcc68_inst;
 }
 
-/* 从扫描表里挑一条作为默认工作参数(SF9 / BW125 / CR4-6,与调试验证过的组合一致)。
- * 找不到就退回表首项。收发两颗芯片必须用同一条,否则解调不了。 */
-static const lora_scan_item_t *lora_pick_default_item(void) {
-    for (uint16_t i = 0; i < g_lora_sx1262_scan_table_len; i++) {
-        const lora_scan_item_t *it = &g_lora_sx1262_scan_table[i];
-        if (it->sf == LORA_SF_9 && it->bw == LORA_BW_125K && it->cr == LORA_CR_4_6) {
-            return it;
-        }
-    }
-    return &g_lora_sx1262_scan_table[0];
-}
+/* 默认工作参数(SF9 / BW125 / CR4-6 @433.125MHz,与调试验证过的组合一致)。
+ * 收发两颗芯片必须用同一条,否则解调不了。动态扫描配置下发前以此为初值。 */
+static const lora_scan_item_t s_default_item = {
+    433125000U, LORA_SF_9, LORA_BW_125K, LORA_CR_4_6,
+    LORA_CRC_ENABLE, LORA_IQ_NORMAL, 8, LORA_CAD_SYMBOL_8
+};
 
 /* LibDriver 的接收回调:在 irq_handler() 内部被调用(IRQ 任务上下文)。
  * 只有 RX_DONE 且带负载时才保存数据,其余事件(前导/同步字/CRC 错/超时)忽略。
@@ -115,7 +111,7 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin) {
 /* 初始化两颗芯片并进入连续接收。
  * 由 LoraInitTask 在创建 LoraTestTask 之前调用一次;返回 0 = 成功。 */
 uint8_t LoraInit(void) {
-    const lora_scan_item_t *it = lora_pick_default_item();
+    const lora_scan_item_t *it = &s_default_item;
 
     /* 回调必须在 bind 之前挂好(驱动会把 inst->callBack 拷进 handle,
      * 且 LibDriver 的 init 会检查回调非空;TX 侧不会真正收到包) */
@@ -179,9 +175,9 @@ uint8_t LoraInit(void) {
     s_llcc68_rt.radio          = LORA_RADIO_IDLE;
     s_llcc68_rt.phase          = LORA_PHASE_IDLE;
     s_llcc68_rt.running        = 0;
-    s_llcc68_rt.scan_table     = g_lora_llcc68_scan_table;
+    s_llcc68_rt.scan_table     = NULL;               /* 动态配置:不再用静态表 */
     s_llcc68_rt.scan_result    = s_llcc68_result;
-    s_llcc68_rt.table_len      = g_lora_llcc68_scan_table_len;
+    s_llcc68_rt.table_len      = 0;                  /* 由模拟/上位机下发配置后同步 */
     s_llcc68_rt.table_idx      = 0;
     s_llcc68_rt.lock_idx       = 0;
     s_llcc68_rt.round_cnt      = 0;
@@ -207,8 +203,9 @@ uint8_t LoraInit(void) {
 
     /* 6) LLCC68 启动自动 CAD 盲扫。
      * 必须在 ready 置位之后发第一条 CAD,否则首个 CAD_DONE
-     * 会被 IRQ 任务当成复位毛刺丢弃,扫描永远停在第一项。 */
-    lora_rt_scan_start(&s_llcc68_inst);
+     * 会被 IRQ 任务当成复位毛刺丢弃,扫描永远停在第一项。
+     * 配置来源:模拟上位机下发一次扫描参数(暂未接 TCP)。 */
+    lora_sim_host_scan_start();
     return 0;
 }
 
@@ -249,10 +246,10 @@ void lora_rx_receive(LoraInstance *inst) {
  * 职责收缩:runtime 只承载状态 + 结果表,硬件动作直接调 lora_* 系列
  * (不再绑函数指针做二次多态,避免驱动签名不匹配)。
  * 动作链:
- *   LoraInit -> lora_rt_scan_start() 发第一条 CAD
+ *   LoraInit -> lora_sim_host_scan_start()(模拟上位机下发参数) -> lora_rt_scan_start() 发第一条 CAD
  *   CAD_DONE(DIO1) -> LoraIrqTask -> lora_rx_receive() 只转发事件
- *   -> lora_chip_process() 顶部按 phase==SCAN 分流到 lora_rt_scan_event()
- *   -> 记录本篇命中 + 发下一条 CAD(全表推进) */
+ *   -> lora_chip_process() 顶部按 phase==SCAN 分流到 lora_rt_step()
+ *   -> 记录本篇命中 + 按动态表反推(lora_dyn_at)发下一条 CAD(全表推进) */
 
 /* 文件内辅助:把枚举打印成可读文本 */
 static const char *lora_bw_str(lora_bw_t bw) {
@@ -286,7 +283,7 @@ static const char *lora_cr_str(lora_cr_t cr) {
  *   后续按上位机指令逐个驱动(此时 test_auto=0,模式结束即停)。 */
 
 /* 本地测试编排参数(后续按上位机指令替换) */
-#define TEST_LOCK_IDX          49    /* 锁定项:SF9/BW125/CR4-6 @433.125MHz(与默认发包一致) */
+#define TEST_LOCK_IDX          33    /* 锁定项:动态表 idx=SF9(组0第4个SF)×11 + 频点0 → SF9/BW125/CR4-6 @433.125MHz(与默认发包一致) */
 #define TEST_MONITOR_ROUNDS    10    /* MONITOR 测试轮数 */
 #define TEST_GUARD_ROUNDS      30    /* GUARD 测试轮数(测试给有限值便于观察循环;正式 GUARD=0 无限) */
 
@@ -300,20 +297,121 @@ static const char *lora_phase_str(lora_phase_t p) {
 }
 
 /* 发一条 CAD:SCAN 用 table_idx 指向的项,MONITOR/GUARD 用 lock_idx 项
- * (load_scan_item 换参数 + start_cad 全表配置) */
+ * (load_scan_item 换参数 + start_cad 全表配置)。
+ * 动态配置:每次 fire 都按表格索引反推出参数组合,不再查静态表。 */
+
+/* ============================ 动态索引反推 ============================
+ * 完全替代静态扫描表:不预生成全量组合,而是由序号 idx 当场算出参数。
+ *
+ * ── 遍历顺序(三层嵌套,已确认) ──────────────────────────────
+ *   idx 增长方向 = 外层→里层,如下:
+ *     带宽分组(外层) → 组内 SF(中层) → 频率(最内层)
+ *
+ *   [组0:BW125] idx 0..65
+ *       SF6 : idx 0..10   (11 个频点,从 freq_start 起每 freq_step 一个)
+ *       SF7 : idx 11..21
+ *       ...
+ *       SF11: idx 55..65
+ *   [组1:BW500] idx 66..98
+ *       SF6 : idx 66..76
+ *       SF7 : idx 77..87
+ *       SF8 : idx 88..98
+ *
+ * 一句话:先看落在哪个带宽分组(idx 跨越组块),再看组内第几个 SF,
+ *        最后看该 SF 下的第几个频点。idx-1 与 idx 之间,频率加一个 step;
+ *        一组 SF 的频点扫完,才切组内下一个 SF;最后一组扫完回 0 计 1 轮。
+ * ───────────────────────────────────────────────────────────── */
+static lora_scan_item_t lora_dyn_at(const ap_lora_runtime_t *rt, uint16_t idx) {
+    const lora_scan_config_t *cfg = &rt->dyn_cfg;
+    lora_scan_item_t it;
+    uint32_t rem   = idx;
+    uint8_t  g     = 0;
+    uint32_t n_freq = cfg->n_freq;                     /* 单 SF 的频点块大小(组内频点数) */
+
+    /* 第①步:定位带宽分组。
+     * 每组占据 block = n_sf × n_freq 个 idx;idx 大过当前组块大小,
+     * 就整块减掉(越过该组所有 SF×频点)并移向下一个分组。 */
+    while (g < cfg->n_group && rem >= (uint32_t)cfg->group[g].n_sf * n_freq) {
+        rem -= (uint32_t)cfg->group[g].n_sf * n_freq;  /* 减去整个分组的 idx 块 */
+        g++;                                           /* 进入下一个带宽分组 */
+    }
+
+    /* 第②步:组内拆 SF 序号与频点序号。
+     * 组内 idx 按 "SF 大块 + 频点小块" 排布,故 除/模 一次拆出两层:
+     *   sf_off = 整除【第几个 SF】     f_off = 取模【该 SF 下第几个频点】 */
+    uint32_t sf_off = rem / n_freq;                    /* 组内第几个 SF */
+    uint32_t f_off  = rem % n_freq;                    /* 该 SF 下的频点序号 */
+
+    /* 第③步:由三层坐标组装这一项的参数。
+     * 频率 = 起点 + 频点序号×步进;SF/BW 直接查分组表。
+     * 只有 频率/BW/SF 参与枚举,其余字段(CR/CRC/IQ)按约定取默认值不变。 */
+    it.freq_hz = cfg->freq_start + f_off * cfg->freq_step;
+    it.bw      = cfg->group[g].bw;
+    it.sf      = cfg->group[g].sf[sf_off];
+    it.cr      = LORA_CR_4_6;                          /* 非枚举维度:全表默认 */
+    it.crc     = LORA_CRC_ENABLE;
+    it.iq      = LORA_IQ_NORMAL;
+    it.payload_len = 8;
+    it.cad_sym     = (lora_cad_sym_t)cfg->cad_symb_nb;
+    return it;
+}
+
+/* 配置校验 + 裁剪:剔除超范围项(LLCC68 裁 SF12),计算派生量。
+ * 返回 total(每轮条目数);0 表示配置无效。 */
+static uint16_t lora_config_finalize(LoraInstance *inst, lora_scan_config_t *cfg) {
+    if (cfg->n_group == 0 || cfg->n_group > LORA_DYN_MAX_GROUP) {
+        return 0;
+    }
+    if (cfg->freq_step == 0 || cfg->freq_stop < cfg->freq_start) {
+        return 0;
+    }
+    uint8_t g, s, keep;
+    uint16_t total_sf = 0;
+    for (g = 0; g < cfg->n_group; g++) {
+        keep = 0;
+        for (s = 0; s < cfg->group[g].n_sf; s++) {
+            uint8_t sf = cfg->group[g].sf[s];
+            /* 裁剪:不支持的 SF 直接剔除(LLCC68 只到 SF11) */
+            if (sf < LORA_SF_5) continue;
+            if (inst->chip == LORA_CHIP_LLCC68 && sf > LORA_SF_11) continue;
+            if (inst->chip == LORA_CHIP_SX1262 && sf > LORA_SF_12) continue;
+            cfg->group[g].sf[keep++] = sf;
+        }
+        cfg->group[g].n_sf = keep;
+        total_sf += keep;
+    }
+    /* 裁剪后组内为空 → 整组剔除,组间紧凑搬移 */
+    keep = 0;
+    for (g = 0; g < cfg->n_group; g++) {
+        if (cfg->group[g].n_sf > 0) {
+            if (keep != g) cfg->group[keep] = cfg->group[g];
+            keep++;
+        }
+    }
+    cfg->n_group = keep;
+    if (cfg->n_group == 0 || total_sf == 0) {
+        return 0;
+    }
+    cfg->n_freq        = (cfg->freq_stop - cfg->freq_start) / cfg->freq_step + 1;
+    cfg->group_total_sf = total_sf;
+    cfg->total         = (uint16_t)(cfg->n_freq * total_sf);
+    if (cfg->total > LORA_DYN_MAX_ITEMS) {
+        return 0;
+    }
+    return cfg->total;
+}
+
 static void lora_rt_fire(LoraInstance *inst) {
     ap_lora_runtime_t *rt = inst->rt;
-    if (rt == NULL || rt->scan_table == NULL || rt->table_len == 0) {
+    if (rt == NULL || rt->table_len == 0 || rt->dyn_cfg.total == 0) {
         return;
     }
-    const lora_scan_item_t *it = (rt->phase == LORA_PHASE_SCAN)
-                                 ? &rt->scan_table[rt->table_idx]
-                                 : &rt->scan_table[rt->lock_idx];
-    lora_load_scan_item(inst, it);
+    const uint16_t idx = (rt->phase == LORA_PHASE_SCAN) ? rt->table_idx : rt->lock_idx;
+    lora_scan_item_t it = lora_dyn_at(rt, idx);
+    lora_load_scan_item(inst, &it);
     rt->radio = LORA_RADIO_CAD;
     if (lora_start_cad(inst) != 0) {
-        printf("[%s] CAD FAIL idx=%u\r\n", lora_phase_str(rt->phase),
-               (unsigned)(rt->phase == LORA_PHASE_SCAN ? rt->table_idx : rt->lock_idx));
+        printf("[%s] CAD FAIL idx=%u\r\n", lora_phase_str(rt->phase), (unsigned)idx);
     }
 }
 
@@ -321,7 +419,7 @@ static void lora_rt_fire(LoraInstance *inst) {
 static void lora_rt_run(LoraInstance *inst, lora_phase_t phase,
                         uint16_t lock_idx, uint16_t round_limit) {
     ap_lora_runtime_t *rt = inst->rt;
-    if (rt == NULL || rt->scan_table == NULL || rt->table_len == 0) {
+    if (rt == NULL || rt->table_len == 0 || rt->dyn_cfg.total == 0) {
         return;
     }
     rt->phase       = phase;
@@ -333,13 +431,14 @@ static void lora_rt_run(LoraInstance *inst, lora_phase_t phase,
 
     if (phase == LORA_PHASE_SCAN) {
         memset(rt->scan_result, 0, sizeof(lora_scan_result_t) * rt->table_len);
-        printf("\r\n[SCAN] START total=%u\r\n", (unsigned)rt->table_len);
+        printf("\r\n[SCAN] START total=%u rounds=%u\r\n",
+               (unsigned)rt->table_len, (unsigned)round_limit);
     } else {
-        const lora_scan_item_t *it = &rt->scan_table[lock_idx];
+        const lora_scan_item_t it = lora_dyn_at(rt, lock_idx);
         printf("\r\n[%s] START idx=%u SF%u BW%s CR%s @%luHz rounds=%u\r\n",
                lora_phase_str(phase), (unsigned)lock_idx,
-               (unsigned)it->sf, lora_bw_str(it->bw), lora_cr_str(it->cr),
-               (unsigned long)it->freq_hz, (unsigned)round_limit);
+               (unsigned)it.sf, lora_bw_str(it.bw), lora_cr_str(it.cr),
+               (unsigned long)it.freq_hz, (unsigned)round_limit);
     }
     lora_rt_fire(inst);
 }
@@ -373,6 +472,7 @@ static void lora_rt_step(LoraInstance *inst) {
 
     if (rt->radio == LORA_RADIO_CAD) {
         /* --- CAD 事件回来了 --- */
+        const lora_scan_item_t it = lora_dyn_at(rt, cur_idx);
         res->tried = 1;
         if (inst->irq_status & LORA_IRQ_CAD_DETECTED) {
             res->found = 1;
@@ -380,10 +480,10 @@ static void lora_rt_step(LoraInstance *inst) {
             res->last_seen_ms = HAL_GetTick();
             printf("[%s] idx=%u HIT SF%u BW%s CR%s @%luHz rssi=%d\r\n",
                    pname, (unsigned)cur_idx,
-                   (unsigned)rt->scan_table[cur_idx].sf,
-                   lora_bw_str(rt->scan_table[cur_idx].bw),
-                   lora_cr_str(rt->scan_table[cur_idx].cr),
-                   (unsigned long)rt->scan_table[cur_idx].freq_hz, (int)res->rssi);
+                   (unsigned)it.sf,
+                   lora_bw_str(it.bw),
+                   lora_cr_str(it.cr),
+                   (unsigned long)it.freq_hz, (int)res->rssi);
             /* 命中 -> 切 RX 收一包做确认(任意帧即可) */
             if (lora_start_rx(inst) == 0) {
                 rt->radio = LORA_RADIO_RX;
@@ -391,6 +491,13 @@ static void lora_rt_step(LoraInstance *inst) {
                 lora_rt_next(inst);   /* 物理失败直接走下一步 */
             }
         } else {
+            /* 未命中:打印当前项信息(与开始探测同格式,便于核对遍历顺序) */
+            printf("[%s] idx=%u NONE SF%u BW%s CR%s @%luHz\r\n",
+                   pname, (unsigned)cur_idx,
+                   (unsigned)it.sf,
+                   lora_bw_str(it.bw),
+                   lora_cr_str(it.cr),
+                   (unsigned long)it.freq_hz);
             lora_rt_next(inst);       /* 未命中直接推进 */
         }
     } else if (rt->radio == LORA_RADIO_RX) {
@@ -434,7 +541,7 @@ static void lora_rt_test_transition(LoraInstance *inst) {
             break;
         case LORA_PHASE_GUARD:
             rt->test_stage = 0;
-            lora_rt_run(inst, LORA_PHASE_SCAN, 0, 0);   /* 回 SCAN,再来一圈 */
+            lora_rt_run(inst, LORA_PHASE_SCAN, 0, rt->dyn_cfg.exec_times);   /* 回 SCAN,再来一圈 */
             break;
         default:
             rt->running = 0;
@@ -445,8 +552,8 @@ static void lora_rt_test_transition(LoraInstance *inst) {
 }
 
 /* 统一推进策略:三种模式在此分歧。
- * SCAN:游标推进,扫完 1 轮走测试编排;MONITOR:计数,到上限走编排;
- * GUARD:计数,round_limit=0 时无限,测试给有限值验收循环。 */
+ * SCAN:游标推进,扫完 1 轮计轮(round_limit=cfg.exec_times),到上限走测试编排;
+ * MONITOR:计数,到上限走编排;GUARD:计数,round_limit=0 时无限,测试给有限值验收循环。 */
 static void lora_rt_next(LoraInstance *inst) {
     ap_lora_runtime_t *rt = inst->rt;
     if (rt == NULL || !rt->running) {
@@ -458,14 +565,24 @@ static void lora_rt_next(LoraInstance *inst) {
             if (rt->table_idx < rt->table_len) {
                 lora_rt_fire(inst);
             } else {
-                uint16_t hits = 0;
-                for (uint16_t i = 0; i < rt->table_len; i++) {
-                    if (rt->scan_result[i].found) {
-                        hits++;
+                /* 一轮全表扫完:计轮,未到 exec_times 则清零游标再来一圈 */
+                rt->table_idx = 0;
+                rt->round_cnt++;
+                printf("SCAN ROUND#%u done\r\n", (unsigned)rt->round_cnt);
+                if (rt->round_limit > 0 && rt->round_cnt >= rt->round_limit) {
+                    uint16_t hits = 0;
+                    for (uint16_t i = 0; i < rt->table_len; i++) {
+                        if (rt->scan_result[i].found) {
+                            hits++;
+                        }
                     }
+                    printf("SCAN DONE hits=%u/%u rounds=%u\r\n",
+                           (unsigned)hits, (unsigned)rt->table_len,
+                           (unsigned)rt->round_cnt);
+                    lora_rt_test_transition(inst);
+                } else {
+                    lora_rt_fire(inst);   /* 下一轮从 0 开始 */
                 }
-                printf("SCAN DONE hits=%u/%u\r\n", (unsigned)hits, (unsigned)rt->table_len);
-                lora_rt_test_transition(inst);
             }
             break;
         }
@@ -496,13 +613,14 @@ static void lora_rt_next(LoraInstance *inst) {
     }
 }
 
-/* 启动一轮全表扫描(1 轮,结束由测试编排决定是否切 MONITOR) */
+/* 启动一轮全表扫描:轮数 = 配置里下发的 exec_times(CAD 执行次数即全表遍历轮数)。
+ * 结束由测试编排决定是否切 MONITOR。 */
 void lora_rt_scan_start(LoraInstance *inst) {
     ap_lora_runtime_t *rt = inst->rt;
     if (rt != NULL) {
         rt->test_stage = 0;
+        lora_rt_run(inst, LORA_PHASE_SCAN, 0, rt->dyn_cfg.exec_times);
     }
-    lora_rt_run(inst, LORA_PHASE_SCAN, 0, 0);
 }
 
 /* 重点监测:锁定某项固定轮数,到达后停止(不含自动编排时) */
@@ -513,6 +631,77 @@ void lora_rt_monitor_start(LoraInstance *inst, uint16_t lock_idx, uint16_t round
 /* 控守:锁定某项长期值守(round_limit=0 = 无限轮) */
 void lora_rt_guard_start(LoraInstance *inst, uint16_t lock_idx) {
     lora_rt_run(inst, LORA_PHASE_GUARD, lock_idx, 0);
+}
+
+/* 模拟上位机下发扫描参数并启动 CAD 盲扫(作为新链路起点)。
+ * 暂未接 TCP:此函数内临时构造一份与真实上位机等价的配置,
+ * 走与真实下发完全相同的入口(填充 -> 裁剪校验 -> 载入 runtime),再启动 SCAN。
+ * 目的是先跑通:"参数下发 -> 裁剪 -> 动态展开 -> 状态机驱动" 整条链路。
+ *
+ * 遍历顺序(与已确认规则一致):
+ *   外层 = BW 分组 -> 中层 = 组内 SF -> 里层 = 频率(最内层步进)。
+ * 以下配置展开项数:
+ *   组0 BW125:SF6..SF12(7 个) -> LLCC68 裁掉 SF12 剩 6 个;
+ *   组1 BW500:SF6..SF8(3 个);
+ *   每 SF 频点数 n_freq = (443.125M-433.125M)/1M+1 = 11;
+ *   合计 total = (6+3)*11 = 99 项/轮;exec_times=1 即每项 CAD 探测 1 次。 */
+void lora_sim_host_scan_start(void) {
+    lora_scan_config_t cfg;
+    memset(&cfg, 0, sizeof(cfg));
+
+    /* ---- 频率与步进(最内层维度) ---- */
+    cfg.freq_start = 433125000U;   /* 起始 433.125MHz */
+    cfg.freq_stop  = 443125000U;   /* 终止 443.125MHz(步进 1M,11 点) */
+    cfg.freq_step  = 1000000U;
+
+    /* ---- CAD 执行次数 = 全表遍历轮数 ---- */
+    cfg.exec_times = 1;
+
+    /* ---- 带宽分组 + 组内 SF 集合 ---- */
+    cfg.group[0].bw   = LORA_BW_125K;   /* 组0:BW125,SF6..SF12(SF12 会被裁剪) */
+    cfg.group[0].n_sf = 7;
+    cfg.group[0].sf[0] = LORA_SF_6;  cfg.group[0].sf[1] = LORA_SF_7;
+    cfg.group[0].sf[2] = LORA_SF_8;  cfg.group[0].sf[3] = LORA_SF_9;
+    cfg.group[0].sf[4] = LORA_SF_10; cfg.group[0].sf[5] = LORA_SF_11;
+    cfg.group[0].sf[6] = LORA_SF_12; /* 超范围,LLCC68 裁剪剔除 */
+
+    cfg.group[1].bw   = LORA_BW_500K;   /* 组1:BW500,SF6..SF8 */
+    cfg.group[1].n_sf = 3;
+    cfg.group[1].sf[0] = LORA_SF_6; cfg.group[1].sf[1] = LORA_SF_7;
+    cfg.group[1].sf[2] = LORA_SF_8;
+    cfg.n_group = 2;
+
+    /* ---- CAD 门限/超时(LoraInit 里也配了一遍,此处保持一致) ---- */
+    cfg.cad_symb_nb  = LORA_CAD_SYMBOL_8;
+    cfg.cad_det_peak = LORA_CAD_DET_PEAK;
+    cfg.cad_det_min  = LORA_CAD_DET_MIN;
+    cfg.cad_timeout  = 500;
+
+    /* ---- 裁剪校验(与真实上位机同一入口) ---- */
+    LoraInstance *inst = &s_llcc68_inst;
+    uint16_t total = lora_config_finalize(inst, &cfg);
+    if (total == 0) {
+        printf("[SIM-HOST] config invalid\r\n");
+        return;
+    }
+
+    printf("[SIM-HOST] scan cfg: n_group=%u total=%u/round exec=%u "
+           "freq=%lu~%lu step=%lu\r\n",
+           (unsigned)cfg.n_group, (unsigned)total, (unsigned)cfg.exec_times,
+           (unsigned long)cfg.freq_start, (unsigned long)cfg.freq_stop,
+           (unsigned long)cfg.freq_step);
+    for (uint8_t g = 0; g < cfg.n_group; g++) {
+        printf("[SIM-HOST]   group%u BW%s SF[", (unsigned)g, lora_bw_str(cfg.group[g].bw));
+        for (uint8_t s = 0; s < cfg.group[g].n_sf; s++) {
+            printf(" %u", (unsigned)cfg.group[g].sf[s]);
+        }
+        printf(" ]\r\n");
+    }
+
+    /* ---- 载入 runtime 并启动 SCAN(状态机驱动) ---- */
+    s_llcc68_rt.dyn_cfg   = cfg;
+    s_llcc68_rt.table_len = total;
+    lora_rt_scan_start(inst);
 }
 
 /* 在芯片业务任务中被调用:只做业务、只做决策,两芯片通用(参数化)。
@@ -559,8 +748,8 @@ void LoraTest(void) {
     /* 业务任务把自己登记为 SX1262 的专属任务(IRQ 任务转发通知用) */
     s_sx1262_inst.task = xTaskGetCurrentTaskHandle();
 
-    /* 定频信源:用默认扫描项,收发一致才能被 LLCC68 的 CAD 检出 */
-    it = lora_pick_default_item();
+    /* 定频信源:用默认工作参数,收发一致才能被 LLCC68 的 CAD 检出 */
+    it = &s_default_item;
     if (it != NULL) {
         lora_load_scan_item(&s_sx1262_inst, it);
         s_sx1262_inst.pkt.preamble_len = LORA_PREAMBLE_SYMBOLS;

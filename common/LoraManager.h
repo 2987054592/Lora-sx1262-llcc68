@@ -11,7 +11,7 @@
 /* 双芯片管理:
  *   TX = SX1262 (SPI2)
  *   RX = LLCC68 (SPI3)
- * 两颗芯片使用一套 LibDriver 驱动,工作参数取自 g_lora_sx1262_scan_table。
+ * 两颗芯片使用一套 LibDriver 驱动;扫描参数由上位机下发/模拟下发动态生成。
  *
  * 任务分工(IRQ 任务只读数据,业务任务只做业务):
  *   ISR            : 只 vTaskNotifyGiveFromISR,不做 SPI
@@ -25,9 +25,10 @@ LoraInstance *lora_get_sx1262(void);        // 取 SX1262 实例
 LoraInstance *lora_get_llcc68(void);        // 取 LLCC68 实例
 void lora_rx_receive(LoraInstance *inst);   // IRQ 任务里调用:STANDBY 下读包并重挂接收(参数化)
 void lora_chip_process(LoraInstance *inst); // 芯片业务任务里调用:只做业务(参数化)
-void lora_rt_scan_start(LoraInstance *inst);        // 启动一轮全表 CAD 盲扫:重置游标并发出第一条 CAD
+void lora_rt_scan_start(LoraInstance *inst);        // 启动一轮全表 CAD 盲扫:轮数取 dyn_cfg.exec_times
 void lora_rt_monitor_start(LoraInstance *inst, uint16_t lock_idx, uint16_t rounds); // 重点监测:锁定某项固定轮数,到达后停止
 void lora_rt_guard_start(LoraInstance *inst, uint16_t lock_idx);                    // 控守:锁定某项长期值守(0=无限轮)
 void LoraTest(void);                        // TX 业务任务:固定参数持续发包(本地测试信源)
+void lora_sim_host_scan_start(void);        // 模拟上位机下发扫描参数并启动 CAD 盲扫(暂未接 TCP)
 
 #endif //LORACOPY_LORAMANAGER_H
