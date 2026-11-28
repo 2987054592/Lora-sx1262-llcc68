@@ -173,20 +173,27 @@ uint8_t LoraInit(void) {
     s_sx1262_inst.cad.timeout   = 0;
     s_llcc68_inst.cad.timeout   = 0;
 
-    //runtime内容初始化
+    //runtime内容初始化(仅 LLCC68 用于扫描;SX1262 作为 TX 信源不参与扫描)
     s_llcc68_inst.rt           = &s_llcc68_rt;
     s_llcc68_rt.inst           = &s_llcc68_inst;
+    s_llcc68_rt.radio          = LORA_RADIO_IDLE;
     s_llcc68_rt.phase          = LORA_PHASE_IDLE;
     s_llcc68_rt.running        = 0;
     s_llcc68_rt.scan_table     = g_lora_llcc68_scan_table;
     s_llcc68_rt.scan_result    = s_llcc68_result;
     s_llcc68_rt.table_len      = g_lora_llcc68_scan_table_len;
     s_llcc68_rt.table_idx      = 0;
+    s_llcc68_rt.lock_idx       = 0;
+    s_llcc68_rt.round_cnt      = 0;
+    s_llcc68_rt.round_limit    = 0;
+    s_llcc68_rt.rx_timeout_ms  = 300;
+    /* 本地测试:自动编排 SCAN -> MONITOR -> GUARD -> 回 SCAN 循环。
+     * 后续接上位机后置 0,由指令逐个驱动模式。 */
+    s_llcc68_rt.test_auto      = 1;
+    s_llcc68_rt.test_stage     = 0;
 
-    /* 4) 切接收通路并进入连续接收(内部会 apply_config 并拉 LC68_RX) */
-    if (lora_start_rx(&s_llcc68_inst) != 0) {
-        return 5;
-    }
+    /* 4) LLCC68(RX)不再固定进连续接收:进入 CAD 盲扫模式。
+     *    SX1262(TX)保持 STANDBY,由 LoraTest 按默认扫描项定频发包。 */
 
     /* 5) 初始化完成,开放 IRQ 任务处理。
      * 此前 SX1262/LLCC68 的 DIO1 处于复位/上电毛刺阶段,IRQ 任务对未初始化
@@ -197,6 +204,11 @@ uint8_t LoraInit(void) {
     ulTaskNotifyValueClear((TaskHandle_t)Llcc68IrqTaskHandle, 0xFFFFFFFF);
     s_sx1262_inst.ready = 1;
     s_llcc68_inst.ready = 1;
+
+    /* 6) LLCC68 启动自动 CAD 盲扫。
+     * 必须在 ready 置位之后发第一条 CAD,否则首个 CAD_DONE
+     * 会被 IRQ 任务当成复位毛刺丢弃,扫描永远停在第一项。 */
+    lora_rt_scan_start(&s_llcc68_inst);
     return 0;
 }
 
@@ -211,11 +223,8 @@ uint8_t LoraInit(void) {
  *   - 数据起始位置随包累积偏移("OR-HELLO" / "ELLOVEN")。
  * 所以必须在这里手动 set_standby -> irq_handler -> continuous_receive。
  *
- * 通知规则:只有"真正收到数据(rx_len > 0)"才通知本芯片业务任务。
- *   RX 芯片(LLCC68)的 RX_DONE -> 唤醒 Llcc68ChipTask 去做业务;
- *   TX 芯片(SX1262)的 TX_DONE -> 没有数据,不唤醒 LoraTest,
- *   这样发送完成的 DIO1 不会干扰 LoraTest 的丢包统计节奏。
- * 跨芯片的握手通知("LLCC68 收包 -> 通知 SX1262")已挪到业务层。 */
+ * 通知规则:无条件通知本芯片业务任务,动作决策(重挂/推进/停在 STANDBY)
+ * 全部由业务任务按 irq_status 决定(纯分层)。 */
 void lora_rx_receive(LoraInstance *inst) {
     if (inst == NULL) {
         return;
@@ -228,86 +237,348 @@ void lora_rx_receive(LoraInstance *inst) {
     lora_set_idle(inst);          /* STANDBY_RC:静止状态下读 FIFO */
     lora_irq_handler(inst);       /* 驱动读状态并逐事件回调;RX_DONE 时数据已拷入 rx_active_buf */
 
-    /* 按本次中断触发的事件位分派动作,而不是无条件 start_rx。
-     * 这样 SX1262 的 TX_DONE 不再被强行切成连续 RX,CRC_ERR 不误唤醒业务,
-     * CAD 事件也保留下来供扫描状态机消费。 */
-    if (inst->irq_status & LORA_IRQ_RX_DONE) {
-        /* 真收包:重挂接听 + 唤醒本芯片业务任务 */
-        lora_start_rx(inst);
-        if (inst->task != NULL) {
-            xTaskNotifyGive(inst->task);
-        }
-    } else if (inst->irq_status & (LORA_IRQ_CRC_ERR | LORA_IRQ_TIMEOUT)) {
-        /* 坏包/超时:只重挂继续听,业务任务零打扰 */
-        lora_start_rx(inst);
-    } else if (inst->irq_status & LORA_IRQ_TX_DONE) {
-        /* 发送完成:停在 STANDBY,等下一次 lora_send 全量配置,不再被切成 RX */
-    } else if (inst->irq_status & (LORA_IRQ_CAD_DONE | LORA_IRQ_CAD_DETECTED)) {
-        /* CAD 事件:接 CAD 扫描状态机(入口先占位,后续方案A填充) */
-    } else {
-        /* 未知事件,兜底重挂接听 */
-        lora_start_rx(inst);
+    /* 纯分层:IRQ 任务只做"读",不做任何业务决策。
+     * 无条件通知,由业务任务(lora_chip_process)看 irq_status 决定:
+     * 重挂接收 / 推进状态机 / 停在 STANDBY。 */
+    if (inst->task != NULL) {
+        xTaskNotifyGive(inst->task);
     }
 }
 
-/* 在芯片业务任务中被调用:只做业务,两芯片通用(参数化)。
- * 业务暂未实现,先打印 IRQ 任务交过来的数据;后续解析/上报/扫描都加在这里。
- * 跨芯片握手在这里做:LLCC68(RX)收到合法包 -> 通知 SX1262(TX)业务任务,
- * 用于 LoraTest 的丢包统计/发送节奏(原 IRQ 层 lora_rx_receive 里的硬编码通知)。 */
+/* ============================ 方案A CAD 盲扫状态机 ============================
+ * 职责收缩:runtime 只承载状态 + 结果表,硬件动作直接调 lora_* 系列
+ * (不再绑函数指针做二次多态,避免驱动签名不匹配)。
+ * 动作链:
+ *   LoraInit -> lora_rt_scan_start() 发第一条 CAD
+ *   CAD_DONE(DIO1) -> LoraIrqTask -> lora_rx_receive() 只转发事件
+ *   -> lora_chip_process() 顶部按 phase==SCAN 分流到 lora_rt_scan_event()
+ *   -> 记录本篇命中 + 发下一条 CAD(全表推进) */
+
+/* 文件内辅助:把枚举打印成可读文本 */
+static const char *lora_bw_str(lora_bw_t bw) {
+    switch (bw) {
+        case LORA_BW_125K: return "125k";
+        case LORA_BW_250K: return "250k";
+        case LORA_BW_500K: return "500k";
+        default: return "?";
+    }
+}
+static const char *lora_cr_str(lora_cr_t cr) {
+    switch (cr) {
+        case LORA_CR_4_5: return "4/5";
+        case LORA_CR_4_6: return "4/6";
+        case LORA_CR_4_7: return "4/7";
+        case LORA_CR_4_8: return "4/8";
+        default: return "?";
+    }
+}
+
+/* ============================ SCAN/MONITOR/GUARD 状态机 ============================
+ * 三者共用同一循环:CAD 探测 -> 命中切 RX 收一包(任意帧即可,不校验负载)
+ *   -> 回 CAD 继续。区别只在"游标 + 轮数":
+ *     SCAN    : table_idx 全表推进,1 轮结束
+ *     MONITOR : 锁定 lock_idx 固定项,有限轮数(round_limit)
+ *     GUARD   : 锁定 lock_idx 固定项,无限轮数(round_limit=0)
+ * 子状态由 rt->radio 表达:CAD=正等 CAD 事件; RX=命中后正等收包/超时。
+ * 软超时兜底:业务任务按 rx_timeout_ms 带超时等通知,超时空转一次,
+ *   CAD 窗超时重发当前项,RX 窗超时推进一步,任何情况下都不会挂死。
+ * 测试编排(test_auto=1):SCAN 完 -> MONITOR -> GUARD -> 回 SCAN 再循环,
+ *   后续按上位机指令逐个驱动(此时 test_auto=0,模式结束即停)。 */
+
+/* 本地测试编排参数(后续按上位机指令替换) */
+#define TEST_LOCK_IDX          49    /* 锁定项:SF9/BW125/CR4-6 @433.125MHz(与默认发包一致) */
+#define TEST_MONITOR_ROUNDS    10    /* MONITOR 测试轮数 */
+#define TEST_GUARD_ROUNDS      30    /* GUARD 测试轮数(测试给有限值便于观察循环;正式 GUARD=0 无限) */
+
+static const char *lora_phase_str(lora_phase_t p) {
+    switch (p) {
+        case LORA_PHASE_SCAN:   return "SCAN";
+        case LORA_PHASE_MONITOR: return "MONITOR";
+        case LORA_PHASE_GUARD:  return "GUARD";
+        default:                return "IDLE";
+    }
+}
+
+/* 发一条 CAD:SCAN 用 table_idx 指向的项,MONITOR/GUARD 用 lock_idx 项
+ * (load_scan_item 换参数 + start_cad 全表配置) */
+static void lora_rt_fire(LoraInstance *inst) {
+    ap_lora_runtime_t *rt = inst->rt;
+    if (rt == NULL || rt->scan_table == NULL || rt->table_len == 0) {
+        return;
+    }
+    const lora_scan_item_t *it = (rt->phase == LORA_PHASE_SCAN)
+                                 ? &rt->scan_table[rt->table_idx]
+                                 : &rt->scan_table[rt->lock_idx];
+    lora_load_scan_item(inst, it);
+    rt->radio = LORA_RADIO_CAD;
+    if (lora_start_cad(inst) != 0) {
+        printf("[%s] CAD FAIL idx=%u\r\n", lora_phase_str(rt->phase),
+               (unsigned)(rt->phase == LORA_PHASE_SCAN ? rt->table_idx : rt->lock_idx));
+    }
+}
+
+/* 通用启动入口:重置该模式的游标/轮数,发第一条 CAD */
+static void lora_rt_run(LoraInstance *inst, lora_phase_t phase,
+                        uint16_t lock_idx, uint16_t round_limit) {
+    ap_lora_runtime_t *rt = inst->rt;
+    if (rt == NULL || rt->scan_table == NULL || rt->table_len == 0) {
+        return;
+    }
+    rt->phase       = phase;
+    rt->running     = 1;
+    rt->lock_idx    = lock_idx;
+    rt->round_cnt   = 0;
+    rt->round_limit = round_limit;
+    rt->table_idx   = 0;
+
+    if (phase == LORA_PHASE_SCAN) {
+        memset(rt->scan_result, 0, sizeof(lora_scan_result_t) * rt->table_len);
+        printf("\r\n[SCAN] START total=%u\r\n", (unsigned)rt->table_len);
+    } else {
+        const lora_scan_item_t *it = &rt->scan_table[lock_idx];
+        printf("\r\n[%s] START idx=%u SF%u BW%s CR%s @%luHz rounds=%u\r\n",
+               lora_phase_str(phase), (unsigned)lock_idx,
+               (unsigned)it->sf, lora_bw_str(it->bw), lora_cr_str(it->cr),
+               (unsigned long)it->freq_hz, (unsigned)round_limit);
+    }
+    lora_rt_fire(inst);
+}
+
+/* 前置声明:lora_rt_step 推进时引用(定义在下方) */
+static void lora_rt_next(LoraInstance *inst);
+
+/* 通用步进:消费一次业务通知(CAD 事件 / RX 事件 / 软超时空转) */
+static void lora_rt_step(LoraInstance *inst) {
+    ap_lora_runtime_t *rt = inst->rt;
+    if (rt == NULL || !rt->running) {
+        return;
+    }
+    uint16_t cur_idx = (rt->phase == LORA_PHASE_SCAN) ? rt->table_idx : rt->lock_idx;
+    lora_scan_result_t *res = &rt->scan_result[cur_idx];
+    const char *pname = lora_phase_str(rt->phase);
+
+    /* 软超时兜底:业务任务超时空转时 irq_status==0(没有新事件) */
+    if (inst->irq_status == 0) {
+        if (rt->radio == LORA_RADIO_RX) {
+            /* 命中后 RX 确认窗一直没收到帧:算本轮探测结束,推进 */
+            printf("[%s] idx=%u RX WAIT TIMEOUT\r\n", pname, (unsigned)cur_idx);
+            lora_rt_next(inst);
+        } else if (rt->radio == LORA_RADIO_CAD) {
+            /* CAD 事件丢失:重发当前项,不推进(避免漏扫) */
+            printf("[%s] idx=%u CAD TIMEOUT, retry\r\n", pname, (unsigned)cur_idx);
+            lora_rt_fire(inst);
+        }
+        return;
+    }
+
+    if (rt->radio == LORA_RADIO_CAD) {
+        /* --- CAD 事件回来了 --- */
+        res->tried = 1;
+        if (inst->irq_status & LORA_IRQ_CAD_DETECTED) {
+            res->found = 1;
+            res->rssi = lora_get_rssi(inst);
+            res->last_seen_ms = HAL_GetTick();
+            printf("[%s] idx=%u HIT SF%u BW%s CR%s @%luHz rssi=%d\r\n",
+                   pname, (unsigned)cur_idx,
+                   (unsigned)rt->scan_table[cur_idx].sf,
+                   lora_bw_str(rt->scan_table[cur_idx].bw),
+                   lora_cr_str(rt->scan_table[cur_idx].cr),
+                   (unsigned long)rt->scan_table[cur_idx].freq_hz, (int)res->rssi);
+            /* 命中 -> 切 RX 收一包做确认(任意帧即可) */
+            if (lora_start_rx(inst) == 0) {
+                rt->radio = LORA_RADIO_RX;
+            } else {
+                lora_rt_next(inst);   /* 物理失败直接走下一步 */
+            }
+        } else {
+            lora_rt_next(inst);       /* 未命中直接推进 */
+        }
+    } else if (rt->radio == LORA_RADIO_RX) {
+        /* --- RX 确认窗收尾(RX_DONE 或 CRC_ERR/TIMEOUT) --- */
+        if (inst->irq_status & LORA_IRQ_RX_DONE) {
+            res->frame_cnt++;
+            printf("[%s] idx=%u RX frame len=%u data=%.*s\r\n",
+                   pname, (unsigned)cur_idx, (unsigned)inst->rx_len,
+                   (inst->rx_len < 16 ? inst->rx_len : 16), (const char *)inst->rx_active_buf);
+        } else {
+            printf("[%s] idx=%u RX done(no frame)\r\n", pname, (unsigned)cur_idx);
+        }
+        lora_rt_next(inst);
+    }
+
+    /* 消费即清零:防止下次软超时空转时残留事件被重复消费 */
+    inst->irq_status = 0;
+}
+
+/* 测试编排:当前模式结束后自动切换到下一模式(SCAN->MONITOR->GUARD->回SCAN)。
+ * test_auto=0 时只停不停带(供上位机逐个驱动的场景)。 */
+static void lora_rt_test_transition(LoraInstance *inst) {
+    ap_lora_runtime_t *rt = inst->rt;
+    if (rt == NULL) {
+        return;
+    }
+    if (!rt->test_auto) {
+        rt->running = 0;
+        rt->radio   = LORA_RADIO_IDLE;
+        rt->phase   = LORA_PHASE_IDLE;
+        return;
+    }
+    switch (rt->phase) {
+        case LORA_PHASE_SCAN:
+            rt->test_stage = 1;
+            lora_rt_run(inst, LORA_PHASE_MONITOR, TEST_LOCK_IDX, TEST_MONITOR_ROUNDS);
+            break;
+        case LORA_PHASE_MONITOR:
+            rt->test_stage = 2;
+            lora_rt_run(inst, LORA_PHASE_GUARD, TEST_LOCK_IDX, TEST_GUARD_ROUNDS);
+            break;
+        case LORA_PHASE_GUARD:
+            rt->test_stage = 0;
+            lora_rt_run(inst, LORA_PHASE_SCAN, 0, 0);   /* 回 SCAN,再来一圈 */
+            break;
+        default:
+            rt->running = 0;
+            rt->radio   = LORA_RADIO_IDLE;
+            rt->phase   = LORA_PHASE_IDLE;
+            break;
+    }
+}
+
+/* 统一推进策略:三种模式在此分歧。
+ * SCAN:游标推进,扫完 1 轮走测试编排;MONITOR:计数,到上限走编排;
+ * GUARD:计数,round_limit=0 时无限,测试给有限值验收循环。 */
+static void lora_rt_next(LoraInstance *inst) {
+    ap_lora_runtime_t *rt = inst->rt;
+    if (rt == NULL || !rt->running) {
+        return;
+    }
+    switch (rt->phase) {
+        case LORA_PHASE_SCAN: {
+            rt->table_idx++;
+            if (rt->table_idx < rt->table_len) {
+                lora_rt_fire(inst);
+            } else {
+                uint16_t hits = 0;
+                for (uint16_t i = 0; i < rt->table_len; i++) {
+                    if (rt->scan_result[i].found) {
+                        hits++;
+                    }
+                }
+                printf("SCAN DONE hits=%u/%u\r\n", (unsigned)hits, (unsigned)rt->table_len);
+                lora_rt_test_transition(inst);
+            }
+            break;
+        }
+        case LORA_PHASE_MONITOR: {
+            rt->round_cnt++;
+            if (rt->round_limit > 0 && rt->round_cnt >= rt->round_limit) {
+                printf("MONITOR DONE rounds=%u idx=%u\r\n",
+                       (unsigned)rt->round_cnt, (unsigned)rt->lock_idx);
+                lora_rt_test_transition(inst);
+            } else {
+                lora_rt_fire(inst);   /* 还是锁定项 */
+            }
+            break;
+        }
+        case LORA_PHASE_GUARD: {
+            rt->round_cnt++;
+            if (rt->round_limit > 0 && rt->round_cnt >= rt->round_limit) {
+                printf("GUARD DONE rounds=%u idx=%u\r\n",
+                       (unsigned)rt->round_cnt, (unsigned)rt->lock_idx);
+                lora_rt_test_transition(inst);
+            } else {
+                lora_rt_fire(inst);   /* 还是锁定项,永不停止 */
+            }
+            break;
+        }
+        default:
+            break;
+    }
+}
+
+/* 启动一轮全表扫描(1 轮,结束由测试编排决定是否切 MONITOR) */
+void lora_rt_scan_start(LoraInstance *inst) {
+    ap_lora_runtime_t *rt = inst->rt;
+    if (rt != NULL) {
+        rt->test_stage = 0;
+    }
+    lora_rt_run(inst, LORA_PHASE_SCAN, 0, 0);
+}
+
+/* 重点监测:锁定某项固定轮数,到达后停止(不含自动编排时) */
+void lora_rt_monitor_start(LoraInstance *inst, uint16_t lock_idx, uint16_t rounds) {
+    lora_rt_run(inst, LORA_PHASE_MONITOR, lock_idx, rounds);
+}
+
+/* 控守:锁定某项长期值守(round_limit=0 = 无限轮) */
+void lora_rt_guard_start(LoraInstance *inst, uint16_t lock_idx) {
+    lora_rt_run(inst, LORA_PHASE_GUARD, lock_idx, 0);
+}
+
+/* 在芯片业务任务中被调用:只做业务、只做决策,两芯片通用(参数化)。
+ * 纯分层:IRQ 任务只负责"读并通知",这里按 irq_status 决定下一步动作。
+ * 分发规则:任一模式 running 时全部交给状态机 lora_rt_step(状态机内部
+ * 自行发起 CAD/RX 命令);停表(IDLE)长听时按事件位决定重挂接收 or 停 STANDBY。
+ * 不再有跨芯片握手:LoraTest 已改为纯发包信源,不做丢包统计。 */
 void lora_chip_process(LoraInstance *inst) {
     if (inst == NULL) {
         return;
     }
-    if (inst->rx_valid) {
-        g_rx_ok++;
-        printf("RX OK len=%u data=%.*s\r\n", (unsigned)inst->rx_len,
-               LORA_PAYLOAD_LEN, (const char *)inst->rx_active_buf);
-        /* 业务层握手:LLCC68(RX)收到合法包 -> 通知 SX1262(TX)业务任务 */
-        if (inst == lora_get_llcc68()) {
-            LoraInstance *tx = lora_get_sx1262();
-            if (tx->task != NULL) {
-                xTaskNotifyGive(tx->task);
-            }
-        }
-    } else {
-        printf("RX bad len=%u\r\n", (unsigned)inst->rx_len);
+    /* 运行阶段分流:SCAN/MONITOR/GUARD 任一 running 时,所有来自 IRQ 的
+     * 通知都交给通用状态机 lora_rt_step(不落收包逻辑,收包数据统一
+     * 在状态机的 RX 确认窗里消费)。状态机内部自行发下一条 CAD/RX。 */
+    if (inst->rt != NULL && inst->rt->running) {
+        lora_rt_step(inst);
+        return;
     }
+
+    /* 停表(IDLE)长听:按事件位决定动作。
+     * 芯片被 IRQ 任务读完已停在 STANDBY,继续听必须重发 SET_RX。 */
+    if (inst->irq_status & (LORA_IRQ_RX_DONE | LORA_IRQ_CRC_ERR | LORA_IRQ_TIMEOUT)) {
+        if (inst->rx_valid) {
+            g_rx_ok++;
+            printf("RX OK len=%u data=%.*s\r\n", (unsigned)inst->rx_len,
+                   LORA_PAYLOAD_LEN, (const char *)inst->rx_active_buf);
+        } else {
+            printf("RX bad len=%u\r\n", (unsigned)inst->rx_len);
+        }
+        lora_start_rx(inst);      /* 重挂:重新进入连续接收继续听 */
+    }
+    /* TX_DONE / CAD 事件等其余情况:停在 STANDBY 不动。
+     * TX 芯片发完等下一次 lora_send;停表态不会主动发 CAD,残留事件忽略。 */
 }
 
-/* 业务任务主循环:发一包 -> 等 IRQ 任务的二次通知 -> 统计。
- * 注意:两颗芯片已经在 LoraInit() 里初始化完毕,这里不再做任何初始化。 */
+/* TX 业务任务:纯发包信源(本地测试)。
+ * 用默认工作参数(SF9/BW125/CR4-6)定频持续发包,不做握手/丢包统计;
+ * 对面 LLCC68 由 LoraInit 启动自动 CAD 盲扫,靠 CAD_DETECTED 撞上本条。 */
 void LoraTest(void) {
     uint8_t msg[] = LORA_PAYLOAD;
     const uint8_t msg_len = sizeof(msg) - 1;
+    const lora_scan_item_t *it;
 
-    /* 业务任务把自己登记为 SX1262 的专属任务(接收侧由芯片任务通知它) */
+    /* 业务任务把自己登记为 SX1262 的专属任务(IRQ 任务转发通知用) */
     s_sx1262_inst.task = xTaskGetCurrentTaskHandle();
 
-    printf("\r\nLoRa LibDriver IRQ-driven loop start\r\n");
+    /* 定频信源:用默认扫描项,收发一致才能被 LLCC68 的 CAD 检出 */
+    it = lora_pick_default_item();
+    if (it != NULL) {
+        lora_load_scan_item(&s_sx1262_inst, it);
+        s_sx1262_inst.pkt.preamble_len = LORA_PREAMBLE_SYMBOLS;
+        s_sx1262_inst.pkt.header       = LORA_HEADER_EXPLICIT;
+        s_sx1262_inst.rf.sync_word     = LORA_SYNC_WORD;
+    }
+
+    printf("\r\nLoRa TX beacon(SF9/BW125k/CR4-6) start\r\n");
 
     for (;;) {
-        /* 1) 发送前把包头长度设成实际负载长度
-         *    (lora_send 内部用 inst->pkt.payload_len 写显式包头) */
+        /* 发送前把包头长度设成实际负载长度(lora_send 内部写显式包头) */
         s_sx1262_inst.pkt.payload_len = msg_len;
-        /* 清掉上一轮可能残留的通知,保证这次等的是本包 */
-        ulTaskNotifyTake(pdTRUE, 0);
         if (lora_send(&s_sx1262_inst, msg, msg_len) != 0) {
             printf("TX FAIL (tx=%u)\r\n", (unsigned)g_tx_total);
         }
         g_tx_total++;
-
-        /* 2) 等业务层的握手通知:LLCC68 收到合法包后,由 lora_chip_process()
-         *    在业务层通知本任务;收到 = 这包收发闭环,超时 = 丢包。
-         *    接收结果的打印在 lora_chip_process() 里,这里只负责节奏和丢包统计。 */
-        if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(500)) == 0) {
-            printf("RX MISS (tx=%u ok=%u)\r\n", (unsigned)g_tx_total, (unsigned)g_rx_ok);
-        }
-
-        /* 3) 统计输出 */
-        if ((g_tx_total % 10) == 0) {
-            printf("STAT tx=%u rxok=%u exti=%u (%u%%)\r\n", (unsigned)g_tx_total,
-                   (unsigned)g_rx_ok, (unsigned)g_exti_cnt,
-                   (unsigned)(100UL * g_rx_ok / g_tx_total));
+        if ((g_tx_total % 20) == 0) {
+            printf("TX total=%u\r\n", (unsigned)g_tx_total);
         }
         vTaskDelay(pdMS_TO_TICKS(200));
     }

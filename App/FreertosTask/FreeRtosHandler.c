@@ -208,13 +208,23 @@ void LoraIrqTask(void *argument) {
 }
 
 /* 芯片专属业务任务:只做业务,不读 SPI。argument = LoraInstance*。
- * 数据由 IRQ 任务读好放在 inst->rx_active_buf/inst->rx_len/inst->rx_valid 里。 */
+ * 数据由 IRQ 任务读好放在 inst->rx_active_buf/inst->rx_len/inst->rx_valid 里。
+ * 运行阶段(SCAN/MONITOR/GUARD)按 rx_timeout_ms 软超时等通知:即使 DIO1 事件
+ * 丢失(如 CAD 假阳性后 RX 一直无包),超时也会空转一次推进状态机,不挂死;
+ * 非运行阶段(IDLE 长听)则永久等待收包通知。 */
 void LoraChipTask(void *argument) {
     LoraInstance *inst = (LoraInstance *)argument;
     inst->task = xTaskGetCurrentTaskHandle();   /* 登记自己为业务任务 */
     for (;;) {
-        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);   /* 等 IRQ 任务的通知 */
-        lora_chip_process(inst);                   /* 业务处理 + 跨芯片握手 */
+        uint32_t timeout = portMAX_DELAY;
+        if (inst->rt != NULL && inst->rt->running) {
+            timeout = inst->rt->rx_timeout_ms;
+            if (timeout == 0) {
+                timeout = portMAX_DELAY;        /* 未配置超时则永久等 */
+            }
+        }
+        ulTaskNotifyTake(pdTRUE, timeout);      /* 等 IRQ 任务的通知;超时返回 pdFALSE,同样空转 */
+        lora_chip_process(inst);                /* 业务处理;超时空转时 irq_status 为 0 走兜底 */
     }
 }
 

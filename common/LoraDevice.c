@@ -205,6 +205,12 @@ void lora_load_scan_item(LoraInstance *inst, const lora_scan_item_t *item) {
 uint8_t lora_start_cad(LoraInstance *inst) {
     lora_iq_t iq_saved = inst->pkt.iq;            /* 保存原始 IQ，CAD 结束后恢复 */
     inst->pkt.iq = LORA_IQ_NORMAL;                /* CAD 只认非翻转信号，参考 lora_common.c L460-466 */
+    /* 前置强制切 STANDBY:命中确认窗收完包后芯片可能仍在连续 RX,
+     * 连续 RX 状态下 SET_CAD 会被芯片静默忽略(DIO1 永无事件,业务任务反复软超时卡死) */
+    if (lora_set_idle(inst) != 0) {
+        inst->pkt.iq = iq_saved;
+        return 1;
+    }
     if (lora_apply_config(inst) != 0) {
         inst->pkt.iq = iq_saved;                  /* 配置失败也恢复，不污染影子状态 */
         return 1;

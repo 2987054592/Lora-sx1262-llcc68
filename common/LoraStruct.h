@@ -174,36 +174,33 @@ extern const uint16_t         g_lora_sx1262_scan_table_len;
 extern const lora_scan_item_t g_lora_llcc68_scan_table[];   /**< LLCC68：SF5..11 × 3BW × 4CR，每频点 84 条 */
 extern const uint16_t         g_lora_llcc68_scan_table_len;
 
-/* ============================ 行为回调 ============================ */
-typedef void    (*lora_dispatch_fn)(LoraInstance *inst, uint8_t type, uint8_t *buf, uint16_t len);
-typedef void    (*lora_data_receive_fn)(LoraInstance *inst, uint8_t *buf, uint16_t len);
-typedef uint8_t (*lora_start_rx_fn)(LoraInstance *inst, uint32_t timeout);
-typedef uint8_t (*lora_start_cad_fn)(LoraInstance *inst);
-typedef int16_t (*lora_get_rssi_fn)(LoraInstance *inst);
-typedef void    (*lora_set_idle_fn)(LoraInstance *inst);
-
 /* ============================ 运行时（与实例双向指针互指，1:1） ============================ */
+/* runtime 只承载"业务状态机 + 数据"(phase/radio/running/扫描表与结果)，
+ * 硬件动作(写参数/发 CAD/读 RSSI)一律直接调 LoraDevice 的 lora_* 系列,
+ * 多态已在 LoraDevice 内按 inst->chip 完成,这里不放重复的函数指针。 */
 struct _ap_lora_runtime {
     LoraInstance *inst;         /**< 反向指回芯片实例 */
 
-    lora_radio_t radio;         /**< 芯片底层当前模式 */
+    lora_radio_t radio;         /**< 业务层认为芯片当前所在模式(CAD/RX/IDLE) */
     lora_phase_t phase;         /**< 业务阶段 */
     uint8_t      running;
 
     const lora_scan_item_t *scan_table;    /**< 扫描计划表 */
     lora_scan_result_t     *scan_result;   /**< 扫描结果表 */
     uint16_t               table_len;
-    uint16_t               table_idx;      /**< 单游标：当前项 */
+    uint16_t               table_idx;      /**< 单游标：SCAN 扫描推进 / MONITOR/GUARD 固定 */
+    uint16_t               lock_idx;       /**< 锁定项序号:MONITOR/GUARD 固定游标(SCAN 不用) */
+    uint16_t               round_cnt;      /**< 当前累计轮数(MONITOR/GUARD 用) */
+    uint16_t               round_limit;    /**< 轮数上限:MONITOR 有限值,GUARD=0 表示无限 */
+    uint32_t               rx_timeout_ms;  /**< RX 确认窗软超时(ms):防假阳性后 RX 挂死 */
+
+    /* 测试编排(本地无上位机时的自动流程,后续按上位机指令替换):
+     *   test_auto=1 时 SCAN 完自动进 MONITOR → GUARD → 循环 */
+    uint8_t                test_auto;
+    uint8_t                test_stage;     /**< 0=SCAN 1=MONITOR 2=GUARD */
 
     uint16_t cal_freq_lo_mhz;
     uint16_t cal_freq_hi_mhz;
-
-    lora_dispatch_fn      dispatch;
-    lora_start_rx_fn      start_rx;
-    lora_start_cad_fn     start_cad;
-    lora_data_receive_fn  data_receive;
-    lora_get_rssi_fn      get_rssi;
-    lora_set_idle_fn      set_idle;
 };
 
 /* ============================ 芯片实例 ============================ */
