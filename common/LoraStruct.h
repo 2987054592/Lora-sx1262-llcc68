@@ -86,6 +86,12 @@ typedef enum {
     /**< 终止类事件:只映射这些到 DIO1,避免包传输中途读 SPI */
     LORA_IRQ_TERMINAL          = (LORA_IRQ_TX_DONE | LORA_IRQ_RX_DONE |
                                   LORA_IRQ_HEADER_ERR | LORA_IRQ_CRC_ERR | LORA_IRQ_TIMEOUT),
+
+    /* DIO1 引脚映射:终态事件 + CAD 完成/检出。
+     * 只开终态时 CAD_DONE/CAD_DETECTED 不会拉 DIO1,扫描永远等不到中断。
+     * CAD 事件只在芯片处于 CAD 模式时产生,连续收发(非 CAD)下不触发,不受影响。 */
+    LORA_IRQ_DIO1              = (LORA_IRQ_TERMINAL |
+                                  LORA_IRQ_CAD_DONE | LORA_IRQ_CAD_DETECTED),
 } lora_irq_mask_t;
 
 /* ---- 业务阶段 ---- */
@@ -215,8 +221,11 @@ struct _LoraInstance {
     TaskHandle_t        task;     /**< 芯片专属业务任务(读包/参数调度),不是中断标记任务 */
     SemaphoreHandle_t   irq_sem;  /**< DIO1 信号量 */
 
-    uint8_t  *rx_buf;             /**< 接收缓冲 */
+    uint8_t  *rx_buf;             /**< 接收缓冲(bind 时指向驱动接收区) */
     uint16_t rx_len;
+    uint8_t  rx_active_buf[32];   /**< 实例内成果缓冲:回调写入,业务任务读取(替代全局 g_rx_buf) */
+    uint8_t  rx_valid;            /**< 收到合法包标志(替代全局 g_rx_valid) */
+    uint16_t irq_status;          /**< 本次 DIO1 中断触发的事件位(回调累计,动作层消费) */
     void (*callBack)(uint16_t type, uint8_t *buf, uint16_t len);   /* 驱动 IRQ 事件回调 */
 };
 typedef struct {

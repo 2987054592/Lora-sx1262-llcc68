@@ -92,12 +92,11 @@ uint8_t lora_radio_config(LoraInstance *inst) {
             sx1262_set_rx_tx_fallback_mode(h, SX1262_RX_TX_FALLBACK_MODE_STDBY_XOSC);
             sx1262_clear_irq_status(h, LORA_IRQ_ALL);
             /* DIO1 只映射终止类事件:避免在包传输过程中读 SPI(会被射频干扰) */
-            sx1262_set_dio_irq_params(h, LORA_IRQ_TERMINAL, LORA_IRQ_TERMINAL,
+            sx1262_set_dio_irq_params(h, LORA_IRQ_DIO1, LORA_IRQ_DIO1,
                                       LORA_IRQ_NONE, LORA_IRQ_NONE);
             if (sx1262_set_packet_type(h, SX1262_PACKET_TYPE_LORA) != 0) {
                 return 1;   /* 切 LoRa 模式失败 */
             }
-            sx1262_set_tx_params(h, 10, SX1262_RAMP_TIME_3400US);         /* +10dBm,3400us 斜坡(已验证值) */
             sx1262_set_buffer_base_address(h, 0x00, 0x00);
             sx1262_set_lora_symb_num_timeout(h, 0);
             sx1262_set_ocp(h, 0x38);                                      /* 140mA */
@@ -113,12 +112,11 @@ uint8_t lora_radio_config(LoraInstance *inst) {
             llcc68_set_rx_tx_fallback_mode(h, LLCC68_RX_TX_FALLBACK_MODE_STDBY_XOSC);
             llcc68_clear_irq_status(h, LORA_IRQ_ALL);
             /* 接收侧必须把终止类事件映射到 DIO1,否则中断模式收不到 */
-            llcc68_set_dio_irq_params(h, LORA_IRQ_TERMINAL, LORA_IRQ_TERMINAL,
+            llcc68_set_dio_irq_params(h, LORA_IRQ_DIO1, LORA_IRQ_DIO1,
                                       LORA_IRQ_NONE, LORA_IRQ_NONE);
             if (llcc68_set_packet_type(h, LLCC68_PACKET_TYPE_LORA) != 0) {
                 return 1;
             }
-            llcc68_set_tx_params(h, 10, LLCC68_RAMP_TIME_3400US);         /* +10dBm,3400us 斜坡(已验证值) */
             llcc68_set_buffer_base_address(h, 0x00, 0x00);
             llcc68_set_lora_symb_num_timeout(h, 0);
             llcc68_set_ocp(h, 0x38);                                      /* 140mA */
@@ -152,7 +150,7 @@ uint8_t lora_apply_config(LoraInstance *inst) {
                 (sx1262_lora_cad_exit_mode_t)inst->cad.exit_mode,
                 inst->cad.timeout));
 
-            CK(sx1262_set_tx_params(h, 10, SX1262_RAMP_TIME_3400US));
+            CK(sx1262_set_tx_params(h, inst->rf.tx_dbm, SX1262_RAMP_TIME_3400US));
             CK(sx1262_frequency_convert_to_register(h,inst->rf.freq_hz,&frf_reg));
             CK(sx1262_set_rf_frequency(h, frf_reg));
             CK(sx1262_set_lora_sync_word(h, inst->rf.sync_word));
@@ -179,7 +177,7 @@ uint8_t lora_apply_config(LoraInstance *inst) {
                 (llcc68_lora_cad_exit_mode_t)inst->cad.exit_mode,
                 inst->cad.timeout));
 
-            CK(llcc68_set_tx_params(hs, 10, LLCC68_RAMP_TIME_3400US));
+            CK(llcc68_set_tx_params(hs, inst->rf.tx_dbm, LLCC68_RAMP_TIME_3400US));
 
             CK(llcc68_frequency_convert_to_register(hs,inst->rf.freq_hz,&frf_regs));
             CK(llcc68_set_rf_frequency(hs, frf_regs));
@@ -195,6 +193,9 @@ void lora_load_scan_item(LoraInstance *inst, const lora_scan_item_t *item) {
     inst->mod.sf = item->sf;
     inst->mod.bw = item->bw;
     inst->mod.cr = item->cr;
+    /* LDRO 由 SF/BW 推导:符号时长 = 2^SF / BW,>16ms 时(即 SF11/12 @ 125kHz)必须开启 */ 
+    inst->mod.ldro = (item->sf >= LORA_SF_11 && item->bw == LORA_BW_125K)
+                     ? LORA_LDRO_ENABLE : LORA_LDRO_DISABLE;
     inst->pkt.crc = item->crc;
     inst->pkt.iq = item->iq;
     inst->pkt.payload_len = item->payload_len;
@@ -202,10 +203,13 @@ void lora_load_scan_item(LoraInstance *inst, const lora_scan_item_t *item) {
     inst->rf.freq_hz = item->freq_hz;
 }
 uint8_t lora_start_cad(LoraInstance *inst) {
-    inst->pkt.iq = LORA_IQ_NORMAL;        /* 强制非翻转，参考 lora_common.c L460-466 */
+    lora_iq_t iq_saved = inst->pkt.iq;            /* 保存原始 IQ，CAD 结束后恢复 */
+    inst->pkt.iq = LORA_IQ_NORMAL;                /* CAD 只认非翻转信号，参考 lora_common.c L460-466 */
     if (lora_apply_config(inst) != 0) {
+        inst->pkt.iq = iq_saved;                  /* 配置失败也恢复，不污染影子状态 */
         return 1;
     }
+    inst->pkt.iq = iq_saved;                      /* IQ 已写入硬件，恢复 inst 供上层使用 */
     switch (inst->chip) {
         case LORA_CHIP_SX1262: {
             sx1262_handle_t *h = (sx1262_handle_t *)inst->context;

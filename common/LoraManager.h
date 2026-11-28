@@ -15,15 +15,16 @@
  *
  * 任务分工(IRQ 任务只读数据,业务任务只做业务):
  *   ISR            : 只 vTaskNotifyGiveFromISR,不做 SPI
- *   Llcc68IrqTask  : 读数据(STANDBY + 读 FIFO + 重挂),然后通知业务任务
- *   Llcc68ChipTask : RX 芯片专属业务任务(inst->task),只做业务(暂未实现)
+ *   Llcc68IrqTask  : LLCC68 读数据(STANDBY + 读 FIFO + 重挂)
+ *   Sx1262IrqTask  : SX1262 读数据(与 LLCC68 对等,中断正式启用)
+ *   Llcc68ChipTask : RX 芯片专属业务任务(inst->task),负责包处理 + 跨芯片握手
  *   LoraTestTask   : TX 业务任务,发送 + 丢包统计 */
 
 uint8_t LoraInit(void);                     // 初始化两颗芯片 + 配置 DIO1 + 进入连续接收,0=成功
 LoraInstance *lora_get_sx1262(void);        // 取 SX1262 实例
 LoraInstance *lora_get_llcc68(void);        // 取 LLCC68 实例
-void lora_rx_receive(void);                 // IRQ 任务里调用:STANDBY 下读包并重挂接收
-void lora_chip_process(void);               // RX 业务任务里调用:只做业务(数据在 g_rx_*)
+void lora_rx_receive(LoraInstance *inst);   // IRQ 任务里调用:STANDBY 下读包并重挂接收(参数化)
+void lora_chip_process(LoraInstance *inst); // 芯片业务任务里调用:只做业务(参数化)
 void LoraTest(void);                        // TX 业务任务:发送 + 等通知
 
 #endif //LORACOPY_LORAMANAGER_H
