@@ -217,6 +217,7 @@ struct _LoraInstance {
     LoraRfParams  rf;           /**< 射频参数 */
 
     void               *context;  /**< sx1262_handle_t / llcc68_handle_t */
+    volatile uint8_t    ready;    /**< 1=芯片初始化完成;IRQ 任务据此丢弃复位/上电毛刺中断 */
     ap_lora_runtime_t  *rt;       /**< 专属运行时（1:1） */
     TaskHandle_t        task;     /**< 芯片专属业务任务(读包/参数调度),不是中断标记任务 */
     SemaphoreHandle_t   irq_sem;  /**< DIO1 信号量 */

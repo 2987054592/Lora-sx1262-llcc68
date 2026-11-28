@@ -187,6 +187,16 @@ uint8_t LoraInit(void) {
     if (lora_start_rx(&s_llcc68_inst) != 0) {
         return 5;
     }
+
+    /* 5) 初始化完成,开放 IRQ 任务处理。
+     * 此前 SX1262/LLCC68 的 DIO1 处于复位/上电毛刺阶段,IRQ 任务对未初始化
+     * 句柄执行 apply_config 会刷一堆 APPLY FAIL(return 2/3),这里后置开关。
+     * 开门前顺便清空 IRQ 任务在初始化期间累计的毛刺通知计数,
+     * 否则开门瞬间残留通知会立即被消费,多跑一次假的收包流程。 */
+    ulTaskNotifyValueClear((TaskHandle_t)Sx1262IrqTaskHandle, 0xFFFFFFFF);
+    ulTaskNotifyValueClear((TaskHandle_t)Llcc68IrqTaskHandle, 0xFFFFFFFF);
+    s_sx1262_inst.ready = 1;
+    s_llcc68_inst.ready = 1;
     return 0;
 }
 

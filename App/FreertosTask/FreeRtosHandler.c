@@ -197,6 +197,12 @@ void LoraIrqTask(void *argument) {
     LoraInstance *inst = (LoraInstance *)argument;
     for (;;) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);   /* 等 DIO1 中断 */
+        /* 芯片复位/上电毛刺会在初始化完成前唤醒本任务;
+         * ready 未置位时丢弃,跳过向未初始化句柄写参数的路径,
+         * 避免把复位毛刺当成真实中断(旧时是刷一堆 APPLY FAIL) */
+        if (!inst->ready) {
+            continue;
+        }
         lora_rx_receive(inst);                     /* 只读数据(SPI 只在这里做) */
     }
 }
