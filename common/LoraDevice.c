@@ -193,9 +193,9 @@ void lora_load_scan_item(LoraInstance *inst, const lora_scan_item_t *item) {
     inst->mod.sf = item->sf;
     inst->mod.bw = item->bw;
     inst->mod.cr = item->cr;
-    /* LDRO 由 SF/BW 推导:符号时长 = 2^SF / BW,>16ms 时(即 SF11/12 @ 125kHz)必须开启 */ 
-    inst->mod.ldro = (item->sf >= LORA_SF_11 && item->bw == LORA_BW_125K)
-                     ? LORA_LDRO_ENABLE : LORA_LDRO_DISABLE;
+    /* LDRO/HEADER 由扫描项携带(LDRO 在 lora_dyn_at 按 SF/BW 推导:符号时长>16ms 即 SF11/12 @ 125kHz) */
+    inst->mod.ldro = item->ldro;
+    inst->pkt.header = item->header;
     inst->pkt.crc = item->crc;
     inst->pkt.iq = item->iq;
     inst->pkt.payload_len = item->payload_len;
@@ -219,6 +219,8 @@ uint8_t lora_start_cad(LoraInstance *inst) {
     switch (inst->chip) {
         case LORA_CHIP_SX1262: {
             sx1262_handle_t *h = (sx1262_handle_t *)inst->context;
+            HAL_GPIO_WritePin(SX_RX_GPIO_Port, SX_RX_Pin, GPIO_PIN_SET);
+            HAL_GPIO_WritePin(SX_TX_GPIO_Port, SX_TX_Pin, GPIO_PIN_RESET);
             sx1262_clear_irq_status(h, LORA_IRQ_ALL);
             h->cad_done = 0;
             h->cad_detected = 0;
@@ -229,6 +231,8 @@ uint8_t lora_start_cad(LoraInstance *inst) {
         }
         case LORA_CHIP_LLCC68: {
             llcc68_handle_t *hs = (llcc68_handle_t *)inst->context;
+            HAL_GPIO_WritePin(LC68_RX_GPIO_Port, LC68_RX_Pin, GPIO_PIN_SET);
+            HAL_GPIO_WritePin(LC68_TX_GPIO_Port, LC68_TX_Pin, GPIO_PIN_RESET);
             llcc68_clear_irq_status(hs, LORA_IRQ_ALL);
             hs->cad_done = 0;
             hs->cad_detected = 0;
@@ -370,5 +374,30 @@ int16_t lora_get_rssi(LoraInstance *inst) {
             return (int16_t)rssi;
         default:
             return INT16_MIN;
+    }
+}
+
+int8_t lora_get_snr(LoraInstance *inst) {
+    uint8_t rssi_raw, signal_raw;
+    int8_t snr_raw;
+    float rssi, snr, signal;
+
+    switch (inst->chip) {
+        case LORA_CHIP_SX1262:
+            if (sx1262_get_lora_packet_status((sx1262_handle_t *)inst->context,
+                                              &rssi_raw, &snr_raw, &signal_raw,
+                                              &rssi, &snr, &signal) != 0) {
+                return INT8_MIN;    /* 失败返回极值 */
+            }
+            return (int8_t)snr;
+        case LORA_CHIP_LLCC68:
+            if (llcc68_get_lora_packet_status((llcc68_handle_t *)inst->context,
+                                              &rssi_raw, &snr_raw, &signal_raw,
+                                              &rssi, &snr, &signal) != 0) {
+                return INT8_MIN;
+            }
+            return (int8_t)snr;
+        default:
+            return INT8_MIN;
     }
 }

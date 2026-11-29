@@ -96,7 +96,8 @@ typedef enum {
 
 /* ---- 业务阶段 ---- */
 typedef enum {
-    LORA_PHASE_IDLE = 0, LORA_PHASE_SCAN, LORA_PHASE_MONITOR, LORA_PHASE_GUARD
+    LORA_PHASE_IDLE = 0, LORA_PHASE_SCAN, LORA_PHASE_MONITOR, LORA_PHASE_GUARD,
+    LORA_PHASE_TX
 } lora_phase_t;
 
 /* ============================ LoRa 参数分组 ============================ */
@@ -153,7 +154,9 @@ typedef struct {
     lora_sf_t      sf;
     lora_bw_t      bw;
     lora_cr_t      cr;
+    lora_ldro_t    ldro;      /**< 低速优化(SF11/12 @ 125k 自动开) */
     lora_crc_t     crc;
+    lora_header_t  header;    /**< 显式/隐式头(固定显式) */
     lora_iq_t      iq;
     uint8_t        payload_len;
     lora_cad_sym_t cad_sym;
@@ -183,6 +186,11 @@ typedef struct {
     uint8_t sf[8];      /**< SF 集合（裁剪后有效项） */
 } lora_scan_bw_group_t;
 
+/* 定长(63字节)：上位机 CAD_REQ 直接 memcpy 下发，MCU 解析同款结构
+ * 注：CAD 四项参数（符号数/检出峰值/最小检出/超时）已升级为芯片级配置，
+ * 由独立的 CAD_CFG_REQ 命令下发到所选芯片，SCAN/MONITOR/GUARD 全部沿用，
+ * 因此这里不再内嵌。 */
+#pragma pack(push, 1)
 typedef struct {
     uint32_t freq_start;        /**< 起始频率 Hz */
     uint32_t freq_stop;         /**< 终止频率 Hz */
@@ -190,16 +198,147 @@ typedef struct {
     uint16_t exec_times;        /**< CAD 执行次数 = 全表遍历轮数上限（0=无限，仅控守用） */
     uint8_t  n_group;           /**< 带宽分组数（≤LORA_DYN_MAX_GROUP） */
     lora_scan_bw_group_t group[LORA_DYN_MAX_GROUP];
-    /* CAD 参数：SCAN 用默认值；MONITOR/GUARD 由命令单独下发覆盖 */
-    uint8_t  cad_symb_nb;       /**< CAD 符号数（lora_cad_sym_t） */
-    uint8_t  cad_det_peak;      /**< CAD 检出峰值 */
-    uint8_t  cad_det_min;       /**< CAD 最小检出值 */
-    uint32_t cad_timeout;       /**< CAD 超时 ms */
-    /* 派生量（解析后算好，状态机直接用） */
+    /* 派生量（上位机填 0，MCU 侧解析后重算；保持定长不变） */
     uint32_t n_freq;            /**< 频率点数 */
     uint16_t group_total_sf;    /**< Σ 各分组 n_sf（每频点的组合数） */
     uint16_t total;             /**< 一轮总数 = n_freq × group_total_sf */
 } lora_scan_config_t;
+#pragma pack(pop)
+
+/* ============================ 上位机定长通信结构(与 TCP 帧对齐) ============================
+ * 原则:全部 pack(1) 定长,不做动态解析;上位机按同款结构 memcpy 组包。
+ * 三组命令完全独立、互不依赖:
+ *   CAD_CFG_REQ : 所选芯片的 CAD 参数配置(SCAN/MONITOR/GUARD 全部沿用)
+ *   CAD_REQ     : SCAN 动态扫描(仅动态参数,不内嵌任何 CAD 参数)
+ *   MONITOR/GUARD_REQ : 单点固定参数循环(完整参数直接下发,不依赖 lock_idx/动态表) */
+
+/* CAD 参数配置载荷(8字节定长):CAD_CFG_REQ 使用
+ * 芯片级配置:作用于所选芯片的全部后续 CAD 任务(SCAN/MONITOR/GUARD 共用) */
+#pragma pack(push, 1)
+typedef struct {
+    uint8_t  chip;          /* 目标芯片号:0=SX1262 1=LLCC68 */
+    uint8_t  cad_symb_nb;   /* CAD 符号数(lora_cad_sym_t) */
+    uint8_t  cad_det_peak;  /* CAD 检出峰值 */
+    uint8_t  cad_det_min;   /* CAD 最小检出值 */
+    uint32_t cad_timeout;   /* CAD 超时 ms */
+} lora_ap_cad_cfg_req_t;     /* 定长 8B */
+#pragma pack(pop)
+
+/* SCAN 载荷(64字节定长):CAD_REQ 使用,chip 放首位。
+ * cfg 只含频率范围/步进 + BW/SF 分组 + exec_times,不含任何 CAD 参数。 */
+#pragma pack(push, 1)
+typedef struct {
+    uint8_t            chip;   /* 目标芯片号:0=SX1262 1=LLCC68 */
+    lora_scan_config_t cfg;    /* 63B:SCAN 动态参数 */
+} lora_ap_cad_req_t;           /* 定长 64B */
+#pragma pack(pop)
+
+/* MONITOR/GUARD 共用载荷(17字节定长):MONITOR_REQ / GUARD_REQ 使用
+ * 上位机直接下发完整单点参数,MCU 不查动态表、不依赖任何 idx。 */
+#pragma pack(push, 1)
+typedef struct {
+    uint8_t  chip;        /* 目标芯片号:0=SX1262 1=LLCC68 */
+    uint32_t freq_hz;     /* 单点频率 Hz */
+    uint8_t  sf;          /* 扩频因子 SF5~SF12 */
+    uint8_t  bw;          /* 带宽 125/250/500K */
+    uint8_t  cr;          /* 编码率 4/5~4/8 */
+    uint8_t  ldro;        /* 低速优化 0/1 */
+    uint8_t  header;      /* 显式/隐式头 0=显式 1=隐式 */
+    uint8_t  iq;          /* IQ 极性 0=正常 1=翻转 */
+    uint16_t sync_word;   /* 同步字 */
+    uint8_t  crc;         /* CRC 开关 0/1 */
+    uint8_t  pkt_len;     /* 包长(载荷长度) */
+    uint16_t exec_times;  /* 执行次数:MONITOR 必>0;GUARD 0=无限 */
+} lora_ap_mg_req_t;       /* 定长 17B */
+#pragma pack(pop)
+
+/* 停止载荷(1字节定长):STOP_REQ 带目标芯片号 */
+typedef struct {
+    uint8_t chip;            /* 停止目标芯片号:0=SX1262 1=LLCC68 */
+} lora_ap_stop_req_t;           /* 定长 1B */
+
+/* TX 数据定长上限(与 rx_active_buf/上位机定长对齐) */
+#define LORA_TX_PAYLOAD_MAX 32
+
+/* ============================ TX 命令载荷(与 TCP 帧对齐) ============================
+ * TX_REQ:上位机下发发射参数+数据,MCU 收到后默认持续发送直到 TX_STOP_REQ。
+ * chip 放首位:ApDispatch 按它解析目标实例,不写死芯片。 */
+
+/* TX 发送载荷(48字节定长):TX_REQ 使用 */
+#pragma pack(push, 1)
+typedef struct {
+    uint8_t  chip;          /* 目标芯片号:0=SX1262 1=LLCC68 */
+    uint32_t freq_hz;       /* 发射频率 Hz */
+    uint8_t  sf;            /* 扩频因子 SF5~SF12 */
+    uint8_t  bw;            /* 带宽 125/250/500K */
+    uint8_t  cr;            /* 编码率 4/5~4/8 */
+    uint8_t  ldro;          /* 低速优化 0/1 */
+    uint8_t  crc;           /* CRC 开关 0/1 */
+    uint8_t  header;        /* 显式/隐式头 0=显式 1=隐式 */
+    uint8_t  iq;            /* IQ 极性 0=正常 1=翻转 */
+    int8_t   tx_dbm;        /* 发射功率 dBm */
+    uint16_t interval_ms;   /* 发送间隔 ms(0=用默认 200ms) */
+    uint8_t  payload_len;   /* 实际数据长度 */
+    uint8_t  payload[LORA_TX_PAYLOAD_MAX]; /* 发送数据(定长) */
+} lora_ap_tx_req_t;           /* 定长 48B */
+#pragma pack(pop)
+
+/* TX 命令应答/停止结果(13字节定长):TX_RSP / TX_STOP_RSP 携带
+ * 注:pack(1) 下无对齐填充,实际 sizeof=13,上位机按同结构组包即可 */
+#pragma pack(push, 1)
+typedef struct {
+    uint8_t  chip;         /* 目标芯片号:0=SX1262 1=LLCC68 */
+    uint8_t  kind;         /* 0=命令应答 */
+    uint8_t  result;       /* 0=ACCEPT 1=REJECT(err_code 说明原因) */
+    uint8_t  running;      /* 1=发送中 0=已停止 */
+    uint8_t  err_code;     /* 拒绝原因:0=无 1=参数非法 5=无效芯片号 */
+    uint32_t tx_total;     /* 累计已发总包数(停止回包=快照) */
+    uint32_t tick_ms;      /* 快照时刻 ms */
+} lora_ap_tx_stat_t;       /* 定长 13B */
+#pragma pack(pop)
+
+/* 统计快照(30字节定长):命令应答结果 + 当前状态机统计,STOP_RSP 等携带
+ * chip 放首位:上位机据此区分是哪个芯片的快照。 */
+#pragma pack(push, 1)
+typedef struct {
+    uint8_t  chip;         /* 所属芯片号:0=SX1262 1=LLCC68 */
+    uint8_t  kind;         /* 帧类:0=命令应答 1=模式结束汇总 */
+    uint8_t  result;       /* 应答结果:0=ACCEPT 1=REJECT(err_code 说明原因) */
+    uint8_t  phase;        /* 当前/终止阶段:0=IDLE 1=SCAN 2=MONITOR 3=GUARD 4=TX */
+    uint8_t  running;      /* 应答后状态机是否运行(1=运行中) */
+    uint8_t  err_code;     /* 拒绝原因:0=无 1=配置非法 2=exec_times=0(无限轮仅控守可) 3=锁定序号越界 4=轮数为 0 5=无效芯片号 */
+    uint32_t table_len;    /* 展开总条目(每轮) */
+    uint32_t round_cnt;    /* 当前累计轮数 */
+    uint32_t round_limit;  /* 轮数上限(0=无限轮) */
+    uint32_t hits;         /* 当前任务累计命中探测次数 */
+    uint32_t cur_idx;      /* 当前游标(SCAN)或锁定项(MONITOR/GUARD) */
+    uint32_t tick_ms;      /* 快照时刻 ms */
+} lora_ap_stat_t;          /* 定长 30B */
+#pragma pack(pop)
+
+/* 命中上报(26字节定长):只报告命中,CAD/MONITOR/GUARD 三个 RSP 共用
+ * chip 放首位:上位机据此区分命中来自哪个芯片。 */
+#pragma pack(push, 1)
+typedef struct {
+    uint8_t  chip;         /* 所属芯片号:0=SX1262 1=LLCC68 */
+    uint8_t  kind;         /* 帧类:1=命中上报 */
+    uint8_t  phase;        /* 来源阶段:1=SCAN 2=MONITOR 3=GUARD */
+    uint16_t idx;          /* 命中项序号(全表 idx) */
+    uint32_t freq_hz;      /* 命中频点 */
+    uint8_t  sf;           /* 命中扩频因子 */
+    uint8_t  bw;           /* 命中带宽 */
+    uint8_t  cr;           /* 编码率(固定 4/6) */
+    uint8_t  ldro;         /* 低速优化(SF11/12@125k=1) */
+    uint8_t  crc;          /* CRC 开关(固定开) */
+    uint8_t  header;       /* 显式/隐式头(固定显式) */
+    uint8_t  iq;           /* IQ 极性(固定正常) */
+    int16_t  rssi;         /* CAD 检出 RSSI(dBm) */
+    int8_t   snr;          /* RX 确认窗 SNR(dB) */
+    uint8_t  frame_cnt;    /* 该命中项累计确认帧数 */
+    uint32_t last_seen_ms; /* 最近命中时刻 ms */
+    uint16_t round_cnt;    /* 当前任务累计命中次数(每次 CAD 命中 +1,非轮数) */
+} lora_ap_hit_t;           /* 定长 26B */
+#pragma pack(pop)
 
 /* ============================ 运行时（与实例双向指针互指，1:1） ============================ */
 /* runtime 只承载"业务状态机 + 数据"(phase/radio/running/扫描表与结果)，
@@ -215,11 +354,13 @@ struct _ap_lora_runtime {
     const lora_scan_item_t *scan_table;    /**< 【兼容字段】静态扫描表(未用,动态配置后恒为 NULL) */
     lora_scan_config_t      dyn_cfg;       /**< 动态扫描配置(上位机下发 / 模拟下发,状态机唯一数据源) */
     lora_scan_result_t     *scan_result;   /**< 扫描结果表(按 LORA_DYN_MAX_ITEMS 预留) */
-    uint16_t               table_len;      /**< 当前任务总条目 = dyn_cfg.total(cfg 载入后同步) */
-    uint16_t               table_idx;      /**< 单游标：SCAN 扫描推进 / MONITOR/GUARD 固定 */
-    uint16_t               lock_idx;       /**< 锁定项序号:MONITOR/GUARD 固定游标(SCAN 不用) */
+    uint16_t               table_len;      /**< 当前任务总条目 = dyn_cfg.total(SCAN 载入后同步) */
+    uint16_t               table_idx;      /**< SCAN 推进游标 */
+    lora_scan_item_t       tgt_item;       /**< MONITOR/GUARD 固定单点项(上位机完整参数下发,不经动态表) */
+    lora_scan_result_t     tgt_res;        /**< MONITOR/GUARD 单点结果槽(不经扫描表,独立记录命中统计) */
     uint16_t               round_cnt;      /**< 当前累计轮数(MONITOR/GUARD 用) */
     uint16_t               round_limit;    /**< 轮数上限:MONITOR 有限值,GUARD=0 表示无限 */
+    uint32_t               round_hits;     /**< 当前任务累计命中探测次数(快照 hits 数据源) */
     uint32_t               rx_timeout_ms;  /**< RX 确认窗软超时(ms):防假阳性后 RX 挂死 */
 
     /* 测试编排(本地无上位机时的自动流程,后续按上位机指令替换):
@@ -229,6 +370,12 @@ struct _ap_lora_runtime {
 
     uint16_t cal_freq_lo_mhz;
     uint16_t cal_freq_hi_mhz;
+
+    /* --- TX 持续发送数据(runtime 承载发送包,spy 信源引擎照此发包) --- */
+    uint8_t  tx_payload[LORA_TX_PAYLOAD_MAX];  /* 发送数据 */
+    uint8_t  tx_payload_len;
+    uint16_t tx_interval_ms;                   /* 发送间隔(0=用默认 200ms) */
+    uint32_t tx_total;                         /* 本芯片累计已发总包数 */
 };
 
 /* ============================ 芯片实例 ============================ */
@@ -244,7 +391,7 @@ struct _LoraInstance {
     void               *context;  /**< sx1262_handle_t / llcc68_handle_t */
     volatile uint8_t    ready;    /**< 1=芯片初始化完成;IRQ 任务据此丢弃复位/上电毛刺中断 */
     ap_lora_runtime_t  *rt;       /**< 专属运行时（1:1） */
-    TaskHandle_t        task;     /**< 芯片专属业务任务(读包/参数调度),不是中断标记任务 */
+    TaskHandle_t        task;     /**< 本实例的非 TX 业务任务(读包/参数调度),不是中断标记任务 */
     SemaphoreHandle_t   irq_sem;  /**< DIO1 信号量 */
 
     uint8_t  *rx_buf;             /**< 接收缓冲(bind 时指向驱动接收区) */
@@ -277,10 +424,15 @@ typedef enum
 
             /* ---------------- 通道控制指令 ---------------- */
 
-            AP_PACKET_CAD_REQ,         /**< 扫描指令 */
-            AP_PACKET_MONITOR_REQ,      /**< 重点监测指令 */
-            AP_PACKET_GUARD_REQ,        /**< 控守指令 */
-            AP_PACKET_STOP_REQ,         /**< 停止指令 */
+            AP_PACKET_CAD_REQ,         /**< 扫描指令(SCAN 动态参数) */
+            AP_PACKET_MONITOR_REQ,      /**< 重点监测指令(完整单点参数) */
+            AP_PACKET_GUARD_REQ,        /**< 控守指令(完整单点参数) */
+            AP_PACKET_STOP_REQ,         /**< 停止指令(带目标芯片号) */
+
+            /* ---------------- CAD 芯片级参数配置 ---------------- */
+
+            AP_PACKET_CAD_CFG_REQ,  /**< CAD 参数配置(作用于所选芯片的全部 CAD 任务) */
+            AP_PACKET_CAD_CFG_RSP,   /**< CAD 参数配置结果返回 */
 
             /* ---------------- 通道结果返回 ---------------- */
 
@@ -311,6 +463,12 @@ typedef enum
             AP_PACKET_REQ_ACK,          /**< ACK / TASK返回 */
             AP_PACKET_LOG,              /**< 日志 / 调试信息数据包 */
             AP_PACKET_TASK_FINISHED,    /**< 任务完成 */
+
+            /* ---------------- 发射控制(TX 持续发送) ---------------- */
+            AP_PACKET_TX_REQ,           /**< 启动持续发送(上位机→MCU, 携带参数+数据) */
+            AP_PACKET_TX_RSP,           /**< 启动发送应答(MCU→上位机, 携带 TX 快照) */
+            AP_PACKET_TX_STOP_REQ,      /**< 停止持续发送(上位机→MCU, 携带目标芯片号) */
+            AP_PACKET_TX_STOP_RSP,      /**< 停止发送应答(MCU→上位机, 携带 TX 快照) */
             AP_PACKET_UNKNOWN = 0xFF,          /**< 未知或非法数据包类型 */
 
 } ap_lora_packet_type_t;

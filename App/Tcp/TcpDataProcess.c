@@ -4,6 +4,7 @@
 
 #include "TcpDataProcess.h"
 #include "../../common/LoraStruct.h"
+#include "../../common/LoraManager.h"
 #include "../../App/Flash/bspFlash.h"
 #include <lwip/sockets.h>
 #include <lwip/netif.h>
@@ -109,10 +110,182 @@ static void ApDispatch(ap_lora_packet_type_t type, const uint8_t *payload, uint1
     switch (type) {
         case AP_PACKET_DEV_INFO_REQ:      /* TODO */ break;
         case AP_PACKET_CH_STATUS_REQ:     /* TODO */ break;
-        case AP_PACKET_CAD_REQ:           /* TODO */ break;
-        case AP_PACKET_MONITOR_REQ:       /* TODO */ break;
-        case AP_PACKET_GUARD_REQ:         /* TODO */ break;
-        case AP_PACKET_STOP_REQ:          /* TODO */ break;
+        case AP_PACKET_CAD_CFG_REQ: {
+            /* CAD 参数配置:作用于所选芯片,后续所有 CAD 任务沿用。
+             * 返回 CAD_CFG_RSP + lora_ap_stat_t(快照) */
+            lora_ap_cad_cfg_req_t req;
+            lora_ap_stat_t        st;
+            LoraInstance         *inst;
+            if (plen < sizeof(req)) {
+                printf("CAD_CFG_REQ LEN ERROR(%u)\r\n", (unsigned)plen);
+                break;
+            }
+            memcpy(&req, payload, sizeof(req));
+            inst = lora_get_by_chip(req.chip);
+            if (inst == NULL) {
+                printf("CAD_CFG_REQ BAD CHIP(%u)\r\n", (unsigned)req.chip);
+                st.chip     = req.chip;
+                st.kind     = 0;
+                st.err_code = 5;            /* 5=无效芯片号 */
+                st.result   = 1;
+                EthTcpSendPacket(AP_PACKET_CAD_CFG_RSP, (const uint8_t *)&st, sizeof(st));
+                break;
+            }
+            lora_host_cad_cfg_start(inst, &req, &st);
+            EthTcpSendPacket(AP_PACKET_CAD_CFG_RSP, (const uint8_t *)&st, sizeof(st));
+            break;
+        }
+        case AP_PACKET_CAD_REQ: {
+            /* CAD 盲扫(SCAN 动态扫描):定长 lora_ap_cad_req_t 载荷,直接 memcpy;
+             * 返回 CAD_RSP + lora_ap_stat_t(kind=0 命令应答/当前统计快照) */
+            lora_ap_cad_req_t req;
+            lora_ap_stat_t    st;
+            LoraInstance     *inst;
+            if (plen < sizeof(req)) {
+                printf("CAD_REQ LEN ERROR(%u)\r\n", (unsigned)plen);
+                break;
+            }
+            memcpy(&req, payload, sizeof(req));
+            inst = lora_get_by_chip(req.chip);   /* 目标芯片由上位机载荷指定 */
+            if (inst == NULL) {
+                printf("CAD_REQ BAD CHIP(%u)\r\n", (unsigned)req.chip);
+                st.chip = req.chip;
+                st.kind = 0;
+                st.err_code = 5;                 /* 5=无效芯片号 */
+                st.result = 1;
+                EthTcpSendPacket(AP_PACKET_CAD_RSP, (const uint8_t *)&st, sizeof(st));
+                break;
+            }
+            lora_host_cad_start(inst, &req, &st);
+            EthTcpSendPacket(AP_PACKET_CAD_RSP, (const uint8_t *)&st, sizeof(st));
+            break;
+        }
+        case AP_PACKET_MONITOR_REQ: {
+            /* 重点监测:完整参数单点固定轮数;返回 MONITOR_RSP + 快照 */
+            lora_ap_mg_req_t req;
+            lora_ap_stat_t   st;
+            LoraInstance    *inst;
+            if (plen < sizeof(req)) {
+                printf("MONITOR_REQ LEN ERROR(%u)\r\n", (unsigned)plen);
+                break;
+            }
+            memcpy(&req, payload, sizeof(req));
+            inst = lora_get_by_chip(req.chip);
+            if (inst == NULL) {
+                printf("MONITOR_REQ BAD CHIP(%u)\r\n", (unsigned)req.chip);
+                st.chip = req.chip;
+                st.kind = 0;
+                st.err_code = 5;
+                st.result = 1;
+                EthTcpSendPacket(AP_PACKET_MONITOR_RSP, (const uint8_t *)&st, sizeof(st));
+                break;
+            }
+            lora_host_monitor_start(inst, &req, &st);
+            EthTcpSendPacket(AP_PACKET_MONITOR_RSP, (const uint8_t *)&st, sizeof(st));
+            break;
+        }
+        case AP_PACKET_GUARD_REQ: {
+            /* 控守:完整参数单点长期值守(exec_times=0 无限轮);返回 GUARD_RSP + 快照 */
+            lora_ap_mg_req_t req;
+            lora_ap_stat_t   st;
+            LoraInstance    *inst;
+            if (plen < sizeof(req)) {
+                printf("GUARD_REQ LEN ERROR(%u)\r\n", (unsigned)plen);
+                break;
+            }
+            memcpy(&req, payload, sizeof(req));
+            inst = lora_get_by_chip(req.chip);
+            if (inst == NULL) {
+                printf("GUARD_REQ BAD CHIP(%u)\r\n", (unsigned)req.chip);
+                st.chip = req.chip;
+                st.kind = 0;
+                st.err_code = 5;
+                st.result = 1;
+                EthTcpSendPacket(AP_PACKET_GUARD_RSP, (const uint8_t *)&st, sizeof(st));
+                break;
+            }
+            lora_host_guard_start(inst, &req, &st);
+            EthTcpSendPacket(AP_PACKET_GUARD_RSP, (const uint8_t *)&st, sizeof(st));
+            break;
+        }
+        case AP_PACKET_STOP_REQ: {
+            /* 停止:载荷 1B 目标芯片号(缺省 0 即 LLCC68);回 STOP_RSP 带当前统计快照(running=0) */
+            lora_ap_stat_t     st;
+            LoraInstance      *inst;
+            lora_ap_stop_req_t req;
+            if (plen < sizeof(req)) {
+                printf("STOP_REQ LEN ERROR(%u)\r\n", (unsigned)plen);
+                break;
+            }
+            memcpy(&req, payload, sizeof(req));
+            inst = lora_get_by_chip(req.chip);
+            if (inst == NULL) {
+                printf("STOP_REQ BAD CHIP(%u)\r\n", (unsigned)req.chip);
+                st.chip = req.chip;
+                st.kind = 0;
+                st.err_code = 5;
+                st.result = 1;
+                EthTcpSendPacket(AP_PACKET_STOP_RSP, (const uint8_t *)&st, sizeof(st));
+                break;
+            }
+            lora_host_stop(inst, &st);
+            EthTcpSendPacket(AP_PACKET_STOP_RSP, (const uint8_t *)&st, sizeof(st));
+            break;
+        }
+
+        case AP_PACKET_TX_REQ: {
+            /* TX 持续发送:定长 lora_ap_tx_req_t 载荷,唯一指定参数+数据;
+             * 返回 TX_RSP + lora_ap_tx_stat_t(kind=0 命令应答/累计总包数快照) */
+            lora_ap_tx_req_t req;
+            lora_ap_tx_stat_t st;
+            LoraInstance    *inst;
+            if (plen < sizeof(req)) {
+                printf("TX_REQ LEN ERROR(%u)\r\n", (unsigned)plen);
+                break;
+            }
+            memcpy(&req, payload, sizeof(req));
+            inst = lora_get_by_chip(req.chip);
+            if (inst == NULL) {
+                printf("TX_REQ BAD CHIP(%u)\r\n", (unsigned)req.chip);
+                memset(&st, 0, sizeof(st));
+                st.chip     = req.chip;
+                st.kind     = 0;
+                st.err_code = 5;                 /* 5=无效芯片号 */
+                st.result   = 1;
+                st.tick_ms  = HAL_GetTick();
+                EthTcpSendPacket(AP_PACKET_TX_RSP, (const uint8_t *)&st, sizeof(st));
+                break;
+            }
+            lora_host_tx_start(inst, &req, &st);
+            EthTcpSendPacket(AP_PACKET_TX_RSP, (const uint8_t *)&st, sizeof(st));
+            break;
+        }
+        case AP_PACKET_TX_STOP_REQ: {
+            /* 停止 TX:载荷 1B 目标芯片号;回 TX_STOP_RSP 带累计总包数快照 */
+            lora_ap_tx_stat_t st;
+            LoraInstance     *inst;
+            lora_ap_stop_req_t req;
+            if (plen < sizeof(req)) {
+                printf("TX_STOP_REQ LEN ERROR(%u)\r\n", (unsigned)plen);
+                break;
+            }
+            memcpy(&req, payload, sizeof(req));
+            inst = lora_get_by_chip(req.chip);
+            if (inst == NULL) {
+                printf("TX_STOP_REQ BAD CHIP(%u)\r\n", (unsigned)req.chip);
+                memset(&st, 0, sizeof(st));
+                st.chip     = req.chip;
+                st.kind     = 0;
+                st.err_code = 5;
+                st.result   = 1;
+                st.tick_ms  = HAL_GetTick();
+                EthTcpSendPacket(AP_PACKET_TX_STOP_RSP, (const uint8_t *)&st, sizeof(st));
+                break;
+            }
+            lora_host_tx_stop(inst, &st);
+            EthTcpSendPacket(AP_PACKET_TX_STOP_RSP, (const uint8_t *)&st, sizeof(st));
+            break;
+        }
 
         case AP_PACKET_SET_ETH_REQ: {
             /* 参考串口 0xDE: 校验 CRC -> 写 Flash -> 回复 RSP -> 重启 */
@@ -174,6 +347,8 @@ static void ApDispatch(ap_lora_packet_type_t type, const uint8_t *payload, uint1
         case AP_PACKET_MONITOR_RSP:
         case AP_PACKET_GUARD_RSP:
         case AP_PACKET_STOP_RSP:
+        case AP_PACKET_TX_RSP:
+        case AP_PACKET_TX_STOP_RSP:
         case AP_PACKET_SET_ETH_RSP:
         case AP_PACKET_ETH_INFO_RSP:
         case AP_PACKET_OTA_HEADER_RSP:

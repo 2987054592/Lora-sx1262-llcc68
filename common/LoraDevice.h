@@ -16,4 +16,5 @@ uint8_t lora_send(LoraInstance *inst, const uint8_t *buf, uint16_t len);  // 写
 uint8_t lora_irq_handler(LoraInstance *inst);                 // 包一层 sx1262_irq_handler
 uint8_t lora_set_idle(LoraInstance *inst);                    // standby
 int16_t lora_get_rssi(LoraInstance *inst);                    // 读上次RSSI
+int8_t  lora_get_snr(LoraInstance *inst);                     // 读上次SNR
 #endif //LORACOPY_LORADEVICE_H
