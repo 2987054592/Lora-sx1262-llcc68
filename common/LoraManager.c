@@ -25,9 +25,9 @@ static lora_scan_result_t s_llcc68_scan_result[LORA_DYN_MAX_ITEMS];
 /* 由 FreeRtosHandler.c 创建的任务句柄(每颗芯片各一套:IRQ 读数据 + 芯片业务)
  *   IrqTask  : 只读数据(STANDBY + 读 FIFO + 重挂),SPI 只在这里做
  *   ChipTask : 芯片专属业务任务(RX/扫描/MONITOR/GUARD + TX 发送) */
-extern osThreadId_t Llcc68IrqTaskHandle;    /* LLCC68 IRQ 任务:读数据 */
+extern osThreadId_t Llcc68RxTaskHandle;    /* LLCC68 接收任务:取数据 */
 extern osThreadId_t Llcc68ChipTaskHandle;   /* LLCC68 芯片业务任务:RX/扫描 + TX */
-extern osThreadId_t Sx1262IrqTaskHandle;    /* SX1262 IRQ 任务:读数据 */
+extern osThreadId_t Sx1262RxTaskHandle;    /* SX1262 接收任务:取数据 */
 extern osThreadId_t Sx1262ChipTaskHandle;   /* SX1262 芯片业务任务:RX/扫描 + TX */
 
 /* ---------------------------- 固定参数(扫描表里没有的) -------------------- */
@@ -177,13 +177,13 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin) {
     }
 
     if (GPIO_Pin == LC_IQ_Pin) {
-        if (Llcc68IrqTaskHandle != NULL) {
-            vTaskNotifyGiveFromISR((TaskHandle_t)Llcc68IrqTaskHandle, &woken);
+        if (Llcc68RxTaskHandle != NULL) {
+            vTaskNotifyGiveFromISR((TaskHandle_t)Llcc68RxTaskHandle, &woken);
         }
         portYIELD_FROM_ISR(woken);
     } else if (GPIO_Pin == SX_IQ_Pin) {
-        if (Sx1262IrqTaskHandle != NULL) {
-            vTaskNotifyGiveFromISR((TaskHandle_t)Sx1262IrqTaskHandle, &woken);
+        if (Sx1262RxTaskHandle != NULL) {
+            vTaskNotifyGiveFromISR((TaskHandle_t)Sx1262RxTaskHandle, &woken);
         }
         portYIELD_FROM_ISR(woken);
     }
@@ -307,8 +307,8 @@ uint8_t LoraInit(void) {
      * 句柄执行 apply_config 会刷一堆 APPLY FAIL(return 2/3),这里后置开关。
      * 开门前顺便清空 IRQ 任务在初始化期间累计的毛刺通知计数,
      * 否则开门瞬间残留通知会立即被消费,多跑一次假的收包流程。 */
-    ulTaskNotifyValueClear((TaskHandle_t)Sx1262IrqTaskHandle, 0xFFFFFFFF);
-    ulTaskNotifyValueClear((TaskHandle_t)Llcc68IrqTaskHandle, 0xFFFFFFFF);
+    ulTaskNotifyValueClear((TaskHandle_t)Sx1262RxTaskHandle, 0xFFFFFFFF);
+    ulTaskNotifyValueClear((TaskHandle_t)Llcc68RxTaskHandle, 0xFFFFFFFF);
     s_sx1262_inst.ready = 1;
     s_llcc68_inst.ready = 1;
 
@@ -358,7 +358,7 @@ void lora_rx_receive(LoraInstance *inst) {
  * (不再绑函数指针做二次多态,避免驱动签名不匹配)。
  * 动作链:
  *   LoraInit -> lora_sim_host_scan_start()(模拟上位机下发参数) -> lora_rt_scan_start() 发第一条 CAD
- *   CAD_DONE(DIO1) -> LoraIrqTask -> lora_rx_receive() 只转发事件
+ *   CAD_DONE(DIO1) -> LoraRxTask 读数据 -> 唤醒 LoraChipTask 做业务
  *   -> lora_chip_process() 顶部按 phase==SCAN 分流到 lora_rt_step()
  *   -> 记录本篇命中 + 按动态表反推(lora_dyn_at)发下一条 CAD(全表推进) */
 
@@ -981,7 +981,7 @@ static void lora_host_preempt_current(LoraInstance *inst) {
     lora_set_idle(inst);               /* 中断芯片上挂起的 CAD/RX/TX */
     inst->irq_status = 0;              /* 清残留事件,防 IDLE 长听分支误消费 */
     ulTaskNotifyValueClear(inst->chip == LORA_CHIP_SX1262
-                            ? Sx1262IrqTaskHandle : Llcc68IrqTaskHandle,
+                            ? Sx1262RxTaskHandle : Llcc68RxTaskHandle,
                             0xFFFFFFFF);
 }
 
@@ -1256,8 +1256,8 @@ void lora_host_stop(LoraInstance *inst, lora_ap_stat_t *st) {
  * read 不涨     -> IRQ 任务死(通知丢失或 SPI 卡死,看两条是否分开判断);
  * run/ph/rd/irq -> 业务状态机与事件位是否错位 */
 void lora_diag_print(void) {
-    BaseType_t lc_irq_st  = Llcc68IrqTaskHandle != NULL ? eTaskGetState((TaskHandle_t)Llcc68IrqTaskHandle) : (BaseType_t)-1;
-    BaseType_t sx_irq_st  = Sx1262IrqTaskHandle != NULL ? eTaskGetState((TaskHandle_t)Sx1262IrqTaskHandle) : (BaseType_t)-1;
+    BaseType_t lc_irq_st  = Llcc68RxTaskHandle != NULL ? eTaskGetState((TaskHandle_t)Llcc68RxTaskHandle) : (BaseType_t)-1;
+    BaseType_t sx_irq_st  = Sx1262RxTaskHandle != NULL ? eTaskGetState((TaskHandle_t)Sx1262RxTaskHandle) : (BaseType_t)-1;
     BaseType_t lc_biz_st  = s_llcc68_inst.task != NULL ? eTaskGetState((TaskHandle_t)s_llcc68_inst.task) : (BaseType_t)-1;
     /* eTaskState: 0=Running 1=Ready 2=Blocked 3=Suspended 4=Deleted 5=Invalid
      * exti2:分芯片 EXTI 计数,dio:两芯片 DIO1 引脚电平(1=高,挂起事件未清则卡高) */
@@ -1274,7 +1274,7 @@ void lora_diag_print(void) {
            (unsigned)s_llcc68_inst.irq_status, (unsigned long)g_diag_irq_read_cnt[1], (int)lc_irq_st,
            (int)lc_biz_st,
            s_llcc68_inst.task != NULL ? (unsigned long)uxTaskGetStackHighWaterMark2((TaskHandle_t)s_llcc68_inst.task) : 0UL,
-           Llcc68IrqTaskHandle != NULL ? (unsigned long)uxTaskGetStackHighWaterMark2((TaskHandle_t)Llcc68IrqTaskHandle) : 0UL);
+           Llcc68RxTaskHandle != NULL ? (unsigned long)uxTaskGetStackHighWaterMark2((TaskHandle_t)Llcc68RxTaskHandle) : 0UL);
     /* 芯片级取证:LC 报告 GetStatus(mode nibble + cmd status) 与片上挂起 IRQ 标志。
      * mode: 2=STANDBY_RC 3=STANDBY_XOSC 4=FS 5=RX 6=TX;cmdStatus: 1=RFU 2=数据可用 3=命令超时 4=命令处理错误 5=命令执行失败 6=TX 完成 */
     {
@@ -1321,9 +1321,9 @@ static uint8_t lora_chip_hw_recover(LoraInstance *inst) {
     }
     inst->irq_status = 0;
     if (inst->chip == LORA_CHIP_LLCC68) {
-        ulTaskNotifyValueClear((TaskHandle_t)Llcc68IrqTaskHandle, 0xFFFFFFFF);
+        ulTaskNotifyValueClear((TaskHandle_t)Llcc68RxTaskHandle, 0xFFFFFFFF);
     } else {
-        ulTaskNotifyValueClear((TaskHandle_t)Sx1262IrqTaskHandle, 0xFFFFFFFF);
+        ulTaskNotifyValueClear((TaskHandle_t)Sx1262RxTaskHandle, 0xFFFFFFFF);
     }
     printf("[RECOVER] chip=%u hw reset done\r\n", (unsigned)inst->chip);
     return 0;

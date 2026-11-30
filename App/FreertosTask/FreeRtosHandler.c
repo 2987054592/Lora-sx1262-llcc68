@@ -73,17 +73,17 @@ const osThreadAttr_t EthTcpProcessTask_attributes = {
 
 
 
-//lora 任务:按「任务类型」划分 —— LoraIrqTask(IRQ 读数据)与 LoraChipTask(业务:RX/扫描 + TX)
+//lora 任务:按「任务类型」划分 —— LoraRxTask(接收:取数据)与 LoraChipTask(业务:RX/扫描 + TX)
 //都是类型模板,每颗芯片各实例化一次(入口函数由 argument 区分目标芯片实例)。
 //没有独立的 TX 任务:TX 作为 phase 由 lora_chip_process -> lora_rt_step -> lora_tx_step 调度。
 /* 属性按类型共用(同类型两实例同栈/同优先级);句柄按芯片实例区分,
  * 供 ISR 按 GPIO 分派通知 + LoraManager 的 inst->task 绑定使用。 */
-osThreadId_t Llcc68IrqTaskHandle;   /* LLCC68 IRQ 读数据任务实例 */
-osThreadId_t Sx1262IrqTaskHandle;   /* SX1262 IRQ 读数据任务实例 */
+osThreadId_t Llcc68RxTaskHandle;    /* LLCC68 接收任务实例(取数据) */
+osThreadId_t Sx1262RxTaskHandle;    /* SX1262 接收任务实例(取数据) */
 osThreadId_t Llcc68ChipTaskHandle;  /* LLCC68 芯片业务任务实例(RX/扫描 + TX 发送) */
 osThreadId_t Sx1262ChipTaskHandle;  /* SX1262 芯片业务任务实例(RX/扫描 + TX 发送) */
-const osThreadAttr_t LoraIrqTask_attributes = {
-    .name = "LoraIrqTask",
+const osThreadAttr_t LoraRxTask_attributes = {
+    .name = "LoraRxTask",
     .stack_size = 1024 * 4,
     .priority = osPriorityAboveNormal
 };
@@ -190,9 +190,10 @@ void UsartTask(void *argument) {
     InitUsart();
     UsartDataProcess();   /* 内部阻塞等信号量 + 非阻塞取数据 */
 }
-/* IRQ 读数据任务:类型模板,每颗芯片各实例化一次,argument = 各芯片 LoraInstance*。
- * 只做"读数据"(SPI 只在这里做),不做出任何业务决策 */
-void LoraIrqTask(void *argument) {
+/* Lora 接收任务(每颗芯片一个):中断上下文只唤醒本任务;
+ * 本任务做全部 SPI 读取(lora_rx_receive),读完后通知业务任务 LoraChipTask。
+ * 即:ISR → LoraRxTask(取数据)→ LoraChipTask(只做业务)。 */
+void LoraRxTask(void *argument) {
     LoraInstance *inst = (LoraInstance *)argument;
     for (;;) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);   /* 等 DIO1 中断 */
@@ -207,7 +208,7 @@ void LoraIrqTask(void *argument) {
 }
 
 /* 芯片专属业务任务:类型模板,每颗芯片各实例化一次。
- * RX/SCAN/MONITOR/GUARD 由 DIO1 中断经 IRQ 任务驱动;
+ * RX/SCAN/MONITOR/GUARD 由 DIO1 中断经接收任务(LoraRxTask)驱动;
  * TX 模式同样走 lora_chip_process -> lora_rt_step -> lora_tx_step(一次唤醒一步)。
  * argument = 各芯片 LoraInstance*。
  * 只做业务,不读 SPI。数据由 IRQ 任务读好放在 inst->rx_active_buf/inst->rx_len/inst->rx_valid 里。
@@ -255,16 +256,16 @@ static void LoraCreateTask(osThreadId_t *handle, void (*entry)(void *), void *ar
 }
 
 void CreateIrqTask(void *argument) {
-    /* 芯片业务任务先创建:LoraInit 会把它写进各芯片 inst->task,IRQ 任务据此转发通知。
-     * 类型模板 LoraChipTask/LoraIrqTask 各实例化两次,分别绑定两颗芯片。 */
+    /* 芯片业务任务先创建:LoraInit 会把它写进各芯片 inst->task,接收任务据此转发通知。
+     * 类型模板 LoraChipTask/LoraRxTask 各实例化两次,分别绑定两颗芯片。 */
     LoraCreateTask(&Llcc68ChipTaskHandle, LoraChipTask, (void *)lora_get_llcc68(),
                    &LoraChipTask_attributes, "LLCC68 CHIP");
     LoraCreateTask(&Sx1262ChipTaskHandle, LoraChipTask, (void *)lora_get_sx1262(),
                    &LoraChipTask_attributes, "SX1262 CHIP");
-    LoraCreateTask(&Llcc68IrqTaskHandle, LoraIrqTask, (void *)lora_get_llcc68(),
-                   &LoraIrqTask_attributes, "LLCC68 IRQ");
-    LoraCreateTask(&Sx1262IrqTaskHandle, LoraIrqTask, (void *)lora_get_sx1262(),
-                   &LoraIrqTask_attributes, "SX1262 IRQ");
+    LoraCreateTask(&Llcc68RxTaskHandle, LoraRxTask, (void *)lora_get_llcc68(),
+                   &LoraRxTask_attributes, "LLCC68 RX");
+    LoraCreateTask(&Sx1262RxTaskHandle, LoraRxTask, (void *)lora_get_sx1262(),
+                   &LoraRxTask_attributes, "SX1262 RX");
 
     vTaskDelete(NULL);
 }

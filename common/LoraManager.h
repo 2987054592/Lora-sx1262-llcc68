@@ -15,7 +15,7 @@
  *
  * 任务分工(按任务类型划分,属性为类型级模板;句柄才按芯片实例区分):
  *   ISR            : 只 vTaskNotifyGiveFromISR,不做 SPI
- *   LoraIrqTask    : IRQ 读数据任务(类型模板,每颗芯片一个实例)
+ *   LoraRxTask     : 接收任务(ISR 只唤醒它;它做 SPI 取数据,再唤醒业务任务)
  *   LoraChipTask   : 芯片专属业务任务(类型模板,每颗芯片一个实例;SCAN/MONITOR/GUARD/RX 收包 + TX 发送)
  */
 
