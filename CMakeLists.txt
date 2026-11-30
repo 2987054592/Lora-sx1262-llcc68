@@ -64,11 +64,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     sx1262/example/driver_sx1262_lora.c
     llcc68/src/driver_llcc68.c
     llcc68/interface/driver_llcc68_interface_template.c
-    llcc68/example/driver_llcc68_lora.c
-    lora/vt_hal.c
-    lora/vt_app.c
-    vendor/sx126x.c
-    vendor/sx126x_driver_version.c)
+    llcc68/example/driver_llcc68_lora.c)
 
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
@@ -78,9 +74,7 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/sx1262/example
     ${CMAKE_CURRENT_SOURCE_DIR}/llcc68/src
     ${CMAKE_CURRENT_SOURCE_DIR}/llcc68/interface
-    ${CMAKE_CURRENT_SOURCE_DIR}/llcc68/example
-    ${CMAKE_CURRENT_SOURCE_DIR}/lora
-    ${CMAKE_CURRENT_SOURCE_DIR}/vendor)
+    ${CMAKE_CURRENT_SOURCE_DIR}/llcc68/example)
 
 # Add project symbols (macros)
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE

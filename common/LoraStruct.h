@@ -358,7 +358,7 @@ struct _ap_lora_runtime {
     uint8_t      running;
 
     const lora_scan_item_t *scan_table;    /**< 【兼容字段】静态扫描表(未用,动态配置后恒为 NULL) */
-    lora_scan_config_t      dyn_cfg;       /**< 动态扫描配置(上位机下发 / 模拟下发,状态机唯一数据源) */
+    lora_scan_config_t      dyn_cfg;       /**< 动态扫描配置(上位机下发,状态机唯一数据源) */
     lora_scan_result_t     *scan_result;   /**< 扫描结果表(按 LORA_DYN_MAX_ITEMS 预留) */
     uint16_t               table_len;      /**< 当前任务总条目 = dyn_cfg.total(SCAN 载入后同步) */
     uint16_t               table_idx;      /**< SCAN 推进游标 */
@@ -368,11 +368,6 @@ struct _ap_lora_runtime {
     uint16_t               round_limit;    /**< 轮数上限:MONITOR 有限值,GUARD=0 表示无限 */
     uint32_t               round_hits;     /**< 当前任务累计 RX 成功次数(每收一帧 +1;快照 hits 数据源) */
     uint32_t               rx_timeout_ms;  /**< RX 确认窗软超时(ms):防假阳性后 RX 挂死 */
-
-    /* 测试编排(本地无上位机时的自动流程,后续按上位机指令替换):
-     *   test_auto=1 时 SCAN 完自动进 MONITOR → GUARD → 循环 */
-    uint8_t                test_auto;
-    uint8_t                test_stage;     /**< 0=SCAN 1=MONITOR 2=GUARD */
 
     uint16_t cal_freq_lo_mhz;
     uint16_t cal_freq_hi_mhz;

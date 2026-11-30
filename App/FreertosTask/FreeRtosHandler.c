@@ -170,14 +170,10 @@ void CreateInitAllTask() {
 }
 
 void WatchDogTask(void *argument) {
-    //uint32_t diag_cnt = 0;
     for(;;) {
         HAL_GPIO_TogglePin(LED_GPIO_Port, LED_Pin);
         HAL_IWDG_Refresh(&hiwdg);
         vTaskDelay(500);
-        // if ((++diag_cnt % 20) == 0) {
-        //     lora_diag_print();             /* 排障:每 10s 一条运行链快照 */
-        // }
     }
 }
 
@@ -330,27 +326,6 @@ void EthTcpSendTask(void *argument) {
 
 void LoraInitTask(void *argument) {
     //初始化芯片
-    /* 复位原因取证(排障"PA 发射导致整机复位"):STM32F4 RCC->CSR 标志位。
-     * IWDGRSTF=看门狗复位 BORRSTF=欠压复位 PORRSTF=上电复位 SFTRSTF=软复位 */
-    // {
-    //     volatile uint32_t csr = RCC->CSR;
-    //     printf("[RST] CSR=0x%08lX %s%s%s%s%s\r\n", (unsigned long)csr,
-    //            (csr & RCC_CSR_IWDGRSTF)  ? "IWDG " : "",
-    //            (csr & RCC_CSR_BORRSTF)   ? "BOR "  : "",
-    //            (csr & RCC_CSR_PORRSTF)   ? "POR "  : "",
-    //            (csr & RCC_CSR_SFTRSTF)   ? "SFT "  : "",
-    //            (csr & RCC_CSR_PINRSTF)   ? "PIN "  : "");
-    //     __HAL_RCC_CLEAR_RESET_FLAGS();
-    // }
-    // /* 上次 HardFault 取证(HardFault_Handler 写入 RTC 备份寄存器) */
-    // __HAL_RCC_PWR_CLK_ENABLE();
-    // HAL_PWR_EnableBkUpAccess();
-    // __HAL_RCC_RTC_ENABLE();
-    // if (RTC->BKP3R == 0xFA17) {
-    //     printf("[FAULT] CFSR=0x%08lX HFSR=0x%08lX BFAR=0x%08lX (上次 HardFault)\r\n",
-    //            (unsigned long)RTC->BKP0R, (unsigned long)RTC->BKP1R, (unsigned long)RTC->BKP2R);
-    //     RTC->BKP3R = 0;
-    // }
     uint8_t lora_init = LoraInit();
     if (lora_init == 0) {
         printf("LORA INIT SUCCESS\r\n");
