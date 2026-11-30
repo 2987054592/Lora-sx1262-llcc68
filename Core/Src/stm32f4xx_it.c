@@ -90,7 +90,15 @@ void NMI_Handler(void)
 void HardFault_Handler(void)
 {
   /* USER CODE BEGIN HardFault_IRQn 0 */
-
+  /* 排障取证:把故障寄存器写入 RTC 备份寄存器(跨 IWDG/软复位保留),
+   * 下次开机 LoraInitTask 打印 [FAULT]。magic 写 BKP3R=0xFA17 */
+  __HAL_RCC_PWR_CLK_ENABLE();
+  HAL_PWR_EnableBkUpAccess();
+  __HAL_RCC_RTC_ENABLE();
+  RTC->BKP0R = SCB->CFSR;
+  RTC->BKP1R = SCB->HFSR;
+  RTC->BKP2R = SCB->BFAR;
+  RTC->BKP3R = 0xFA17;
   /* USER CODE END HardFault_IRQn 0 */
   while (1)
   {

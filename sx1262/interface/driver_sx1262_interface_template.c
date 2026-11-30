@@ -37,7 +37,13 @@
 #include "driver_sx1262_interface.h"
 #include "spi.h"
 #include "main.h"
+#include "cmsis_os.h"
 #include <stdarg.h>
+
+/* SPI 总线互斥锁:SX1262(hspi2) 的 SPI 会被多个任务并发调用
+ * (IRQ 读任务 / 芯片业务任务 / TCP 命令上下文),不互斥时
+ * HAL 状态被交错破坏,配合 HAL_MAX_DELAY 会把任务冻死在 SPI 等待里。 */
+static osMutexId_t s_sx1262_spi_mutex = NULL;
 
 /**
  * @brief  interface spi bus init
@@ -49,6 +55,14 @@
 uint8_t sx1262_interface_spi_init(void)
 {
     /* SPI2 has been initialized by MX_SPI2_Init, do nothing here. */
+    if (s_sx1262_spi_mutex == NULL)
+    {
+        s_sx1262_spi_mutex = osMutexNew(NULL);
+        if (s_sx1262_spi_mutex == NULL)
+        {
+            return 1;
+        }
+    }
     return 0;
 }
 
@@ -93,6 +107,12 @@ uint8_t sx1262_interface_spi_write_read(uint8_t *in_buf, uint32_t in_len,
 {
     HAL_StatusTypeDef st = HAL_OK;
 
+    /* 全程持锁:CS/BUSY/SPI 三段是原子事务,任何交错都会破坏芯片命令帧 */
+    if (s_sx1262_spi_mutex == NULL ||
+        osMutexAcquire(s_sx1262_spi_mutex, osWaitForever) != osOK)
+    {
+        return 1;
+    }
     sx_wait_busy();
     HAL_GPIO_WritePin(SX_CS_GPIO_Port, SX_CS_Pin, GPIO_PIN_RESET);
     if (out_buf == NULL || out_len == 0)
@@ -113,6 +133,7 @@ uint8_t sx1262_interface_spi_write_read(uint8_t *in_buf, uint32_t in_len,
         }
     }
     HAL_GPIO_WritePin(SX_CS_GPIO_Port, SX_CS_Pin, GPIO_PIN_SET);
+    osMutexRelease(s_sx1262_spi_mutex);
 
     return (st == HAL_OK) ? 0 : 1;
 }

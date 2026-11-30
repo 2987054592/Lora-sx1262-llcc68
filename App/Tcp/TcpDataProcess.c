@@ -107,6 +107,7 @@ static uint16_t ApGetType(const uint8_t *b)    { return (uint16_t)b[4]; }
 
 /* 单个完整 AP 包解析 + 分发 (由接收逻辑构造缓冲调用) */
 static void ApDispatch(ap_lora_packet_type_t type, const uint8_t *payload, uint16_t plen) {
+    printf("[CMD] type=%u len=%u\r\n", (unsigned)type, (unsigned)plen);   /* 命令追踪:复现上位机操作序列用 */
     switch (type) {
         case AP_PACKET_DEV_INFO_REQ:      /* TODO */ break;
         case AP_PACKET_CH_STATUS_REQ:     /* TODO */ break;
@@ -146,6 +147,11 @@ static void ApDispatch(ap_lora_packet_type_t type, const uint8_t *payload, uint1
                 break;
             }
             memcpy(&req, payload, sizeof(req));
+            printf("[CMD] CAD_REQ chip=%u f=%lu..%lu step=%lu rounds=%u sf0=%u\r\n",
+                   (unsigned)req.chip, (unsigned long)req.cfg.freq_start,
+                   (unsigned long)req.cfg.freq_stop, (unsigned long)req.cfg.freq_step,
+                   (unsigned)req.cfg.exec_times,
+                   req.cfg.n_group > 0 ? (unsigned)req.cfg.group[0].sf[0] : 0);
             inst = lora_get_by_chip(req.chip);   /* 目标芯片由上位机载荷指定 */
             if (inst == NULL) {
                 printf("CAD_REQ BAD CHIP(%u)\r\n", (unsigned)req.chip);
@@ -244,6 +250,9 @@ static void ApDispatch(ap_lora_packet_type_t type, const uint8_t *payload, uint1
                 break;
             }
             memcpy(&req, payload, sizeof(req));
+            printf("[CMD] TX_REQ chip=%u freq=%lu sf=%u dbm=%d interval=%u len=%u\r\n",
+                   (unsigned)req.chip, (unsigned long)req.freq_hz, (unsigned)req.sf,
+                   (int)req.tx_dbm, (unsigned)req.interval_ms, (unsigned)req.payload_len);
             inst = lora_get_by_chip(req.chip);
             if (inst == NULL) {
                 printf("TX_REQ BAD CHIP(%u)\r\n", (unsigned)req.chip);

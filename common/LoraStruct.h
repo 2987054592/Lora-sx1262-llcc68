@@ -22,6 +22,12 @@ typedef enum {
 } lora_chip_t;
 
 /* ============================ 中性枚举（与具体库解耦） ============================ */
+/* SF 取值范围按芯片/带宽受限:
+ *   SX1262/SX1268 : SF5..SF12(各带宽)
+ *   LLCC68        : BW125 -> SF5..SF9
+ *                   BW250 -> SF5..SF10
+ *                   BW500 -> SF5..SF11
+ * 具体校验见 LoraManager.c 的 lora_sf_max_for()。 */
 typedef enum {
     LORA_SF_5 = 5, LORA_SF_6, LORA_SF_7, LORA_SF_8,
     LORA_SF_9, LORA_SF_10, LORA_SF_11, LORA_SF_12
@@ -310,7 +316,7 @@ typedef struct {
     uint32_t table_len;    /* 展开总条目(每轮) */
     uint32_t round_cnt;    /* 当前累计轮数 */
     uint32_t round_limit;  /* 轮数上限(0=无限轮) */
-    uint32_t hits;         /* 当前任务累计命中探测次数 */
+    uint32_t hits;         /* 当前任务累计 RX 成功次数 */
     uint32_t cur_idx;      /* 当前游标(SCAN)或锁定项(MONITOR/GUARD) */
     uint32_t tick_ms;      /* 快照时刻 ms */
 } lora_ap_stat_t;          /* 定长 30B */
@@ -321,7 +327,7 @@ typedef struct {
 #pragma pack(push, 1)
 typedef struct {
     uint8_t  chip;         /* 所属芯片号:0=SX1262 1=LLCC68 */
-    uint8_t  kind;         /* 帧类:1=命中上报 */
+    uint8_t  kind;         /* 帧类:1=RX 成功命中 2=CAD 命中但 RX 超时(无帧) */
     uint8_t  phase;        /* 来源阶段:1=SCAN 2=MONITOR 3=GUARD */
     uint16_t idx;          /* 命中项序号(全表 idx) */
     uint32_t freq_hz;      /* 命中频点 */
@@ -336,7 +342,7 @@ typedef struct {
     int8_t   snr;          /* RX 确认窗 SNR(dB) */
     uint8_t  frame_cnt;    /* 该命中项累计确认帧数 */
     uint32_t last_seen_ms; /* 最近命中时刻 ms */
-    uint16_t round_cnt;    /* 当前任务累计命中次数(每次 CAD 命中 +1,非轮数) */
+    uint16_t round_cnt;    /* 当前任务累计 RX 成功次数(每收到一帧 +1,非轮数) */
 } lora_ap_hit_t;           /* 定长 26B */
 #pragma pack(pop)
 
@@ -360,7 +366,7 @@ struct _ap_lora_runtime {
     lora_scan_result_t     tgt_res;        /**< MONITOR/GUARD 单点结果槽(不经扫描表,独立记录命中统计) */
     uint16_t               round_cnt;      /**< 当前累计轮数(MONITOR/GUARD 用) */
     uint16_t               round_limit;    /**< 轮数上限:MONITOR 有限值,GUARD=0 表示无限 */
-    uint32_t               round_hits;     /**< 当前任务累计命中探测次数(快照 hits 数据源) */
+    uint32_t               round_hits;     /**< 当前任务累计 RX 成功次数(每收一帧 +1;快照 hits 数据源) */
     uint32_t               rx_timeout_ms;  /**< RX 确认窗软超时(ms):防假阳性后 RX 挂死 */
 
     /* 测试编排(本地无上位机时的自动流程,后续按上位机指令替换):
@@ -376,6 +382,7 @@ struct _ap_lora_runtime {
     uint8_t  tx_payload_len;
     uint16_t tx_interval_ms;                   /* 发送间隔(0=用默认 200ms) */
     uint32_t tx_total;                         /* 本芯片累计已发总包数 */
+    uint32_t tx_sent_ms;                       /* 上一包 SetTx 的时刻(用于 TX 超时判别) */
 };
 
 /* ============================ 芯片实例 ============================ */
@@ -391,7 +398,7 @@ struct _LoraInstance {
     void               *context;  /**< sx1262_handle_t / llcc68_handle_t */
     volatile uint8_t    ready;    /**< 1=芯片初始化完成;IRQ 任务据此丢弃复位/上电毛刺中断 */
     ap_lora_runtime_t  *rt;       /**< 专属运行时（1:1） */
-    TaskHandle_t        task;     /**< 本实例的非 TX 业务任务(读包/参数调度),不是中断标记任务 */
+    TaskHandle_t        task;     /**< 本实例的芯片专属业务任务(RX/扫描 + TX 发送),不是中断标记任务 */
     SemaphoreHandle_t   irq_sem;  /**< DIO1 信号量 */
 
     uint8_t  *rx_buf;             /**< 接收缓冲(bind 时指向驱动接收区) */

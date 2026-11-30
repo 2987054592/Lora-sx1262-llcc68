@@ -16,8 +16,7 @@
  * 任务分工(按任务类型划分,属性为类型级模板;句柄才按芯片实例区分):
  *   ISR            : 只 vTaskNotifyGiveFromISR,不做 SPI
  *   LoraIrqTask    : IRQ 读数据任务(类型模板,每颗芯片一个实例)
- *   LoraChipTask   : 非 TX 业务任务(类型模板,每颗芯片一个实例;SCAN/MONITOR/GUARD/RX 收包)
- *   LoraTestTask   : TX 信源任务(定时驱动、不发中断,全局唯一)
+ *   LoraChipTask   : 芯片专属业务任务(类型模板,每颗芯片一个实例;SCAN/MONITOR/GUARD/RX 收包 + TX 发送)
  */
 
 uint8_t LoraInit(void);                     // 初始化两颗芯片 + 配置 DIO1 + 进入连续接收,0=成功
@@ -26,10 +25,10 @@ LoraInstance *lora_get_llcc68(void);        // 取 LLCC68 实例
 LoraInstance *lora_get_by_chip(uint8_t chip); // 芯片号(0=SX1262 1=LLCC68)->实例;未知返回 NULL
 void lora_rx_receive(LoraInstance *inst);   // IRQ 任务里调用:STANDBY 下读包并重挂接收(参数化)
 void lora_chip_process(LoraInstance *inst); // 芯片业务任务里调用:只做业务(参数化)
+void lora_diag_print(void);                 // 排障:一条打印 EXTI 计数 + 两芯片运行链状态
 void lora_rt_scan_start(LoraInstance *inst);        // 启动一轮全表 CAD 盲扫:轮数取 dyn_cfg.exec_times
 void lora_rt_monitor_start(LoraInstance *inst, const lora_scan_item_t *tgt, uint16_t rounds); // 重点监测:固定单点项跑有限轮数,到达后停止
 void lora_rt_guard_start(LoraInstance *inst, const lora_scan_item_t *tgt);                    // 控守:固定单点项长期值守(0=无限轮)
-void LoraTest(void);                        // TX 业务任务:单一发送器,目标芯片/参数由 TX_REQ 下发
 void lora_sim_host_scan_start(LoraInstance *inst);  // 模拟上位机下发扫描参数并启动 CAD 盲扫(未接 TCP 前的兜底)
 
 /* ---------- 上位机 TCP 命令入口(TcpDataProcess 分发调用;快照由调用方回 RSP) ---------- */
