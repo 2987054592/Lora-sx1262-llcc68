@@ -51,6 +51,11 @@ add_executable(${CMAKE_PROJECT_NAME}
 # Add STM32CubeMX generated sources
 add_subdirectory(cmake/stm32cubemx)
 
+# Semtech 官方 LR11XX 驱动(SWDR001):默认不含 WiFi/GNSS,本项目需要这些
+# 定位能力,故在 add_subdirectory 之前打开 geolocation 开关。
+set(LR11XX_DRIVER_GEOLOCATION ON)
+add_subdirectory(SWDR001/src)
+
 # Link directories setup
 target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined library search paths
@@ -64,7 +69,8 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     sx1262/example/driver_sx1262_lora.c
     llcc68/src/driver_llcc68.c
     llcc68/interface/driver_llcc68_interface_template.c
-    llcc68/example/driver_llcc68_lora.c)
+    llcc68/example/driver_llcc68_lora.c
+    lr1121/interface/driver_lr1121_interface_template.c)
 
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
@@ -74,7 +80,9 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/sx1262/example
     ${CMAKE_CURRENT_SOURCE_DIR}/llcc68/src
     ${CMAKE_CURRENT_SOURCE_DIR}/llcc68/interface
-    ${CMAKE_CURRENT_SOURCE_DIR}/llcc68/example)
+    ${CMAKE_CURRENT_SOURCE_DIR}/llcc68/example
+    ${CMAKE_CURRENT_SOURCE_DIR}/SWDR001/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/lr1121/interface)
 
 # Add project symbols (macros)
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
@@ -87,6 +95,7 @@ list(REMOVE_ITEM CMAKE_C_IMPLICIT_LINK_LIBRARIES ob)
 # Add linked libraries
 target_link_libraries(${CMAKE_PROJECT_NAME}
     stm32cubemx
+    lr11xx_driver
 
     # Add user defined libraries
 )
