@@ -13,8 +13,61 @@
 #include "driver_llcc68_interface.h"
 #include "driver_sx1262.h"
 #include "driver_sx1262_interface.h"
+#include "lr11xx_radio.h"
+#include "lr11xx_system.h"
+#include "lr11xx_regmem.h"
+#include "driver_lr1121_interface.h"
+#include "lora_lr1121_map.h"
+
+/* ============================ LR1121 适配层 ============================
+ * LR1121 用 Semtech 官方 lr11xx 驱动,与 LibDriver 的 SX1262/LLCC68 差异:
+ *   1) 没有 handle/LINK 宏:所有 API 都是 context + 全局静态实例,引脚/SPI
+ *      由 lr1121 interface 从 inst->hw 读取,因此这里统一传 NULL 作为 context;
+ *   2) IRQ 不是回调:必须主动 get_and_clear_irq_status,再按需读 FIFO;
+ *   3) 同步字是 8bit,而实例里保存的是 16bit(LibDriver 风格),写入前取高字节。
+ * 参数映射/开关表/PA 选择等硬件相关逻辑在 lr1121/lora_lr1121_map.c;
+ * 常量(SYNC_WORD / RX_CONTINUOUS / TCXO_TICKS / DIO1_MASK)在 LoraStruct.h。 */
+
+/* 校准块:全部校准(与 MCU0 一致) */
+#define LR1121_CALIB_MASK   0x3F
+
+/* LR1121 绑定 + 系统级初始化(复位后的固定序列,对齐 MCU0) */
+static uint8_t lora_lr1121_bind(LoraInstance *inst)
+{
+    /* 硬件描述必须由上层(LoraManager)填好,interface 直接按 inst->hw 操作 */
+    if (inst->hw.spi == NULL || inst->hw.cs.Gpio == NULL ||
+        inst->hw.reset.Gpio == NULL || inst->hw.busy.Gpio == NULL)
+    {
+        return 1;
+    }
+
+    /* 射频开关表(硬件相关)定义在 lr1121/lora_lr1121_map.c */
+    const lr11xx_system_rfswitch_cfg_t *rf_sw = lora_lr1121_rfswitch_cfg();
+
+    lr1121_interface_set_instance(inst);
+
+    if (lr11xx_system_reset(NULL) != LR11XX_STATUS_OK)                                  { return 1; }
+    if (lr11xx_system_set_reg_mode(NULL, LR11XX_SYSTEM_REG_MODE_LDO) != LR11XX_STATUS_OK) { return 1; }
+    if (lr11xx_system_set_dio_as_rf_switch(NULL, rf_sw) != LR11XX_STATUS_OK)            { return 1; }
+    if (lr11xx_system_set_tcxo_mode(NULL, LR11XX_SYSTEM_TCXO_CTRL_1_8V,
+                                    LORA_LR1121_TCXO_TICKS) != LR11XX_STATUS_OK)         { return 1; }
+    if (lr11xx_system_cfg_lfclk(NULL, LR11XX_SYSTEM_LFCLK_XTAL, true) != LR11XX_STATUS_OK) { return 1; }
+    if (lr11xx_system_clear_errors(NULL) != LR11XX_STATUS_OK)                           { return 1; }
+    if (lr11xx_system_calibrate(NULL, LR1121_CALIB_MASK) != LR11XX_STATUS_OK)           { return 1; }
+    if (lr11xx_system_clear_irq_status(NULL, LR11XX_SYSTEM_IRQ_ALL_MASK) != LR11XX_STATUS_OK) { return 1; }
+
+    inst->context = NULL;      /* LR11xx 无句柄,interface 用静态实例 */
+    inst->rx_buf  = NULL;      /* 接收数据由本文件直接写入 rx_active_buf */
+    return 0;
+}
+
 
 uint8_t lora_driver_bind(LoraInstance *inst, void *handle) {
+    /* LR1121 走官方 lr11xx 驱动,没有 LibDriver 的 handle/LINK 宏,单独一条路径 */
+    if (inst->chip == LORA_CHIP_LR1121) {
+        (void)handle;
+        return lora_lr1121_bind(inst);
+    }
     /* 先做厂商规格的长复位(50ms 低 / 20ms 高),避免芯片停在 BUSY 卡死态。
      * 复位脚统一走 inst->hw.reset(由 LoraManager 在 bind 前填充);
      * 若未填充(防御)退回按 chip 选宏。 */
@@ -125,6 +178,23 @@ uint8_t lora_radio_config(LoraInstance *inst) {
             llcc68_set_ocp(h, 0x38);                                      /* 140mA */
             return 0;
         }
+        case LORA_CHIP_LR1121: {
+            /* 固定模式配置:LoRa 包型 / 回退模式 / RX boost / DIO1 事件 / 同步字。
+             * 频率与调制参数在 lora_apply_config 里逐条写入。 */
+            if (lr11xx_system_set_standby(NULL, LR11XX_SYSTEM_STANDBY_CFG_XOSC) != LR11XX_STATUS_OK) {
+                return 1;
+            }
+            if (lr11xx_radio_set_pkt_type(NULL, LR11XX_RADIO_PKT_TYPE_LORA) != LR11XX_STATUS_OK) {
+                return 1;
+            }
+            lr11xx_radio_set_rx_tx_fallback_mode(NULL, LR11XX_RADIO_FALLBACK_STDBY_XOSC);
+            /* 接收增益:LR1121 只有 boost 开关,按 MCU0 固定开 boost */
+            lr11xx_radio_cfg_rx_boosted(NULL, true);
+            lr11xx_system_set_dio_irq_params(NULL, LORA_LR1121_DIO1_MASK, 0);
+            lr11xx_system_clear_irq_status(NULL, LR11XX_SYSTEM_IRQ_ALL_MASK);
+            return (lr11xx_radio_set_lora_sync_word(NULL,
+                        lora_lr1121_sync8(inst->rf.sync_word)) == LR11XX_STATUS_OK) ? 0 : 1;
+        }
         default:
             return 1;
     }
@@ -188,6 +258,46 @@ uint8_t lora_apply_config(LoraInstance *inst) {
             CK(llcc68_set_rx_gain(hs, inst->rf.rx_gain));
             return 0;
         }
+        case LORA_CHIP_LR1121: {
+            lr11xx_radio_mod_params_lora_t mod;
+            lr11xx_radio_pkt_params_lora_t pkt;
+            lr11xx_radio_cad_params_t      cad;
+            lr11xx_radio_pa_cfg_t          pa;
+            int8_t dbm = inst->rf.tx_dbm;
+
+            if (dbm > LORA_LR1121_TX_DBM_MAX) {
+                dbm = LORA_LR1121_TX_DBM_MAX;
+            }
+            mod.sf   = (lr11xx_radio_lora_sf_t)inst->mod.sf;
+            mod.bw   = (lr11xx_radio_lora_bw_t)inst->mod.bw;
+            mod.cr   = (lr11xx_radio_lora_cr_t)inst->mod.cr;
+            mod.ldro = (uint8_t)inst->mod.ldro;
+
+            pkt.preamble_len_in_symb = inst->pkt.preamble_len;
+            pkt.header_type          = (lr11xx_radio_lora_pkt_len_modes_t)inst->pkt.header;
+            pkt.pld_len_in_bytes     = inst->pkt.payload_len;
+            pkt.crc                  = (lr11xx_radio_lora_crc_t)inst->pkt.crc;
+            pkt.iq                   = (lr11xx_radio_lora_iq_t)inst->pkt.iq;
+
+            cad.cad_symb_nb     = lora_lr1121_cad_symb(inst->cad.symbol_num);
+            cad.cad_detect_peak = inst->cad.det_peak;
+            cad.cad_detect_min  = inst->cad.det_min;
+            cad.cad_exit_mode   = (inst->cad.exit_mode == LORA_CAD_EXIT_RX)
+                                  ? LR11XX_RADIO_CAD_EXIT_MODE_RX
+                                  : LR11XX_RADIO_CAD_EXIT_MODE_STANDBYRC;
+            cad.cad_timeout     = lr11xx_radio_convert_time_in_ms_to_rtc_step(inst->cad.timeout);
+
+            /* PA 必须先于 set_tx_params(LR11xx 要求) */
+            lora_lr1121_pa_cfg(inst, &pa);
+            CK(lr11xx_radio_set_pa_cfg(NULL, &pa));
+            CK(lr11xx_radio_set_tx_params(NULL, dbm, LR11XX_RADIO_RAMP_48_US));
+            CK(lr11xx_radio_set_lora_mod_params(NULL, &mod));
+            CK(lr11xx_radio_set_lora_pkt_params(NULL, &pkt));
+            CK(lr11xx_radio_set_cad_params(NULL, &cad));
+            CK(lr11xx_radio_set_rf_freq(NULL, inst->rf.freq_hz));
+            CK(lr11xx_radio_set_lora_sync_word(NULL, lora_lr1121_sync8(inst->rf.sync_word)));
+            return 0;
+        }
     }
     return 1;
 }
@@ -244,6 +354,15 @@ uint8_t lora_start_cad(LoraInstance *inst) {
             }
             break;
         }
+        case LORA_CHIP_LR1121:
+            /* 天线开关由芯片 DIO5/DIO6 自动驱动,这里只发 CAD */
+            if (lr11xx_system_clear_irq_status(NULL, LR11XX_SYSTEM_IRQ_ALL_MASK) != LR11XX_STATUS_OK) {
+                return 1;
+            }
+            if (lr11xx_radio_set_cad(NULL) != LR11XX_STATUS_OK) {
+                return 1;
+            }
+            break;
         default:
             return 1;
     }
@@ -277,6 +396,13 @@ uint8_t lora_start_rx(LoraInstance *inst) {
             }
             break;
         }
+        case LORA_CHIP_LR1121:
+            /* 连续接收:LR11xx 用 RTC step,0xFFFFFF 表示永不超时 */
+            if (lr11xx_radio_set_rx_with_timeout_in_rtc_step(NULL,
+                    LORA_LR1121_RX_CONTINUOUS) != LR11XX_STATUS_OK) {
+                return 1;
+            }
+            break;
         default:
             return 1;
     }
@@ -314,6 +440,21 @@ uint8_t lora_send(LoraInstance *inst, const uint8_t *buf, uint16_t len) {
             }
             break;
         }
+        case LORA_CHIP_LR1121: {
+            uint16_t n = len;
+
+            if (n > LORA_LR1121_PAYLOAD_MAX) {
+                n = LORA_LR1121_PAYLOAD_MAX;   /* LR11xx 单包长度上限 */
+            }
+            if (lr11xx_regmem_write_buffer8(NULL, (const uint8_t *)buf,
+                                            (uint8_t)n) != LR11XX_STATUS_OK) {
+                return 1;
+            }
+            if (lr11xx_radio_set_tx(NULL, 0) != LR11XX_STATUS_OK) {
+                return 1;
+            }
+            break;
+        }
         default:
             return 1;
     }
@@ -338,6 +479,38 @@ uint8_t lora_irq_handler(LoraInstance *inst) {
             break;
         }
 
+        case LORA_CHIP_LR1121: {
+            /* LR11xx 没有驱动回调:主动取 IRQ,若 RX_DONE 再读 FIFO。
+             * get_and_clear 只清标志,FIFO 数据保留,读完再交给业务层。 */
+            lr11xx_system_irq_mask_t irq = 0;
+
+            if (lr11xx_system_get_and_clear_irq_status(NULL, &irq) != LR11XX_STATUS_OK) {
+                return 1;
+            }
+            irq &= LORA_LR1121_DIO1_MASK;
+            inst->irq_status |= lora_lr1121_irq_bits(irq);
+
+            if (irq & LR11XX_SYSTEM_IRQ_RX_DONE) {
+                lr11xx_radio_rx_buffer_status_t bs;
+
+                if (lr11xx_radio_get_rx_buffer_status(NULL, &bs) == LR11XX_STATUS_OK &&
+                    bs.pld_len_in_bytes > 0) {
+                    uint16_t n = bs.pld_len_in_bytes;
+
+                    if (n > (uint16_t)sizeof(inst->rx_active_buf)) {
+                        n = (uint16_t)sizeof(inst->rx_active_buf);
+                    }
+                    if (lr11xx_regmem_read_buffer8(NULL, inst->rx_active_buf,
+                                                   bs.buffer_start_pointer,
+                                                   (uint8_t)n) == LR11XX_STATUS_OK) {
+                        inst->rx_len   = n;
+                        inst->rx_valid = 1;
+                    }
+                }
+            }
+            break;
+        }
+
     }
     return 0;
 }
@@ -350,6 +523,9 @@ uint8_t lora_set_idle(LoraInstance *inst) {
         case LORA_CHIP_LLCC68:
             return (llcc68_set_standby((llcc68_handle_t *)inst->context,
                                        LLCC68_CLOCK_SOURCE_XTAL_32MHZ) == 0) ? 0 : 1;
+        case LORA_CHIP_LR1121:
+            return (lr11xx_system_set_standby(NULL,
+                       LR11XX_SYSTEM_STANDBY_CFG_XOSC) == LR11XX_STATUS_OK) ? 0 : 1;
         default:
             return 1;
     }
@@ -375,6 +551,14 @@ int16_t lora_get_rssi(LoraInstance *inst) {
                 return INT16_MIN;
             }
             return (int16_t)rssi;
+        case LORA_CHIP_LR1121: {
+            lr11xx_radio_pkt_status_lora_t st;
+
+            if (lr11xx_radio_get_lora_pkt_status(NULL, &st) != LR11XX_STATUS_OK) {
+                return INT16_MIN;
+            }
+            return (int16_t)st.rssi_pkt_in_dbm;
+        }
         default:
             return INT16_MIN;
     }
@@ -400,6 +584,14 @@ int8_t lora_get_snr(LoraInstance *inst) {
                 return INT8_MIN;
             }
             return (int8_t)snr;
+        case LORA_CHIP_LR1121: {
+            lr11xx_radio_pkt_status_lora_t st;
+
+            if (lr11xx_radio_get_lora_pkt_status(NULL, &st) != LR11XX_STATUS_OK) {
+                return INT8_MIN;
+            }
+            return (int8_t)st.snr_pkt_in_db;
+        }
         default:
             return INT8_MIN;
     }

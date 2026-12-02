@@ -8,6 +8,8 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "semphr.h"
+/* 仅用于 LR1121 的 IRQ/开关等常量(纯枚举定义,不引入驱动实现) */
+#include "lr11xx_system_types.h"
 
 typedef struct __SPI_HandleTypeDef SPI_HandleTypeDef;
 typedef struct {
@@ -18,8 +20,35 @@ typedef struct {
 /* ============================ 芯片类型 ============================ */
 typedef enum {
     LORA_CHIP_SX1262 = 0,   /**< Semtech SX1262 */
-    LORA_CHIP_LLCC68        /**< Semtech LLCC68  */
+    LORA_CHIP_LLCC68,       /**< Semtech LLCC68  */
+    LORA_CHIP_LR1121        /**< Semtech LR1121  */
 } lora_chip_t;
+
+/* ============================ 芯片固定参数(不随扫描表变化) ============================
+ * 这些值对所有芯片一致,由 LoraManager 在实例初始化时灌入 inst->pkt/rf/cad。 */
+#define LORA_SYNC_WORD           0x3444   /**< SX1262/LLCC68:LoRa 公网同步字(16bit 寄存器编码) */
+#define LORA_PREAMBLE_SYMBOLS    8        /**< 前导码 8 个符号 */
+#define LORA_CAD_DET_PEAK        24       /**< CAD 检出峰值(5bit 整数 + 3bit 1/8) */
+#define LORA_CAD_DET_MIN         10       /**< CAD 最小检出值 */
+
+/* ============================ LR1121 专属常量 ============================
+ * LR1121 走 Semtech 官方 lr11xx 驱动,和 SX1262/LLCC68 的 LibDriver 表示方式不同:
+ *   - 同步字只有 8bit(公网 0x34 / 私有 0x12),而 LibDriver 是 16bit(0x3444/0x1424);
+ *   - 发射功率上限按 HPA 给到 +22dBm(硬件相关,与 MCU0 对齐);
+ *   - 连续接收用 RTC step 表示,0xFFFFFF = 永不超时。 */
+#define LORA_LR1121_SYNC_WORD       0x34        /**< LoRa 公网同步字(8bit,16bit 形式为 0x3444) */
+#define LORA_LR1121_TX_DBM_MAX      22          /**< 发射功率上限(+22dBm,HPA) */
+#define LORA_LR1121_PA_HP_DBM_MIN   15          /**< ≥15dBm 走 HPA(VBAT),否则 LPA(VREG) */
+#define LORA_LR1121_PAYLOAD_MAX     255         /**< 单包负载上限 */
+#define LORA_LR1121_RX_CONTINUOUS   0xFFFFFFUL  /**< 连续接收:RTC step 无限 */
+#define LORA_LR1121_TCXO_TICKS      300         /**< TCXO 起振等待:30.52us × 300 ≈ 9.2ms */
+
+/* DIO1 中断掩码:与 MCU0 的 LR1121_IRQ_MASK 一致(终止类事件 + CAD 事件 + 前导/同步字) */
+#define LORA_LR1121_DIO1_MASK   (LR11XX_SYSTEM_IRQ_TX_DONE | LR11XX_SYSTEM_IRQ_RX_DONE | \
+                                 LR11XX_SYSTEM_IRQ_TIMEOUT | LR11XX_SYSTEM_IRQ_HEADER_ERROR | \
+                                 LR11XX_SYSTEM_IRQ_CRC_ERROR | LR11XX_SYSTEM_IRQ_CAD_DONE | \
+                                 LR11XX_SYSTEM_IRQ_CAD_DETECTED | LR11XX_SYSTEM_IRQ_PREAMBLE_DETECTED | \
+                                 LR11XX_SYSTEM_IRQ_SYNC_WORD_HEADER_VALID)
 
 /* ============================ 中性枚举（与具体库解耦） ============================ */
 /* SF 取值范围按芯片/带宽受限:

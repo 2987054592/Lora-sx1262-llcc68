@@ -31,8 +31,8 @@ extern osThreadId_t Llcc68ChipTaskHandle;   /* LLCC68 芯片业务任务:RX/扫�
 extern osThreadId_t Sx1262RxTaskHandle;    /* SX1262 接收任务:取数据 */
 extern osThreadId_t Sx1262ChipTaskHandle;   /* SX1262 芯片业务任务:RX/扫描 + TX */
 
-/* ---------------------------- 固定参数(扫描表里没有的) -------------------- */
-#define LORA_SYNC_WORD        0x1424           /* LoRa 公共同步字(收发一致) */
+/* ---------------------------- 板级策略(上电默认/钳制) -------------------- */
+/* 注意:同步字/前导码/CAD 检出参数属于"芯片固定参数",已统一放到 LoraStruct.h */
 /* LC(LLCC68) 模块发射功率上限:实测 >=-3dBm 的 PA 偏置电流会使芯片模拟前端
  * 永久楔死(CAD/DIO1 全灭,硬复位都难恢复),-6dBm 起安全且可上天(见排障记录)。
  * 上位机下发的更高功率在固件侧钳制到此值并打印告警。 */
@@ -42,11 +42,8 @@ extern osThreadId_t Sx1262ChipTaskHandle;   /* SX1262 芯片业务任务:RX/扫�
  * IWDG 复位;而前一天 +10dBm 尚可发 75 包,硬件在持续恶化)。固件侧同样钳制,
  * 硬件检修(供电/天线/接地)后再放开。 */
 #define LORA_SX_TX_DBM_MAX    (-6)
-#define LORA_TX_DBM           10               /* 发射功率 +10dBm(已验证值) */
-#define LORA_RX_GAIN          0x94             /* 接收增益:默认 boost 档 */
-#define LORA_PREAMBLE_SYMBOLS 8                /* 前导码 8 个符号(扫描表不含此项) */
-#define LORA_CAD_DET_PEAK     24               /* CAD 检出峰值(与驱动示例一致) */
-#define LORA_CAD_DET_MIN      10               /* CAD 最小检出值(与驱动示例一致) */
+#define LORA_TX_DBM           10               /* 上电默认发射功率(已验证值) */
+#define LORA_RX_GAIN          0x94             /* 接收增益:SX/LLC 默认 boost 档 */
 
 /* IRQ 任务取到的包,通过任务通知交给业务任务(通知本身即内存屏障) */
 

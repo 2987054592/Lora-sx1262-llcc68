@@ -70,7 +70,8 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     llcc68/src/driver_llcc68.c
     llcc68/interface/driver_llcc68_interface_template.c
     llcc68/example/driver_llcc68_lora.c
-    lr1121/interface/driver_lr1121_interface_template.c)
+    lr1121/interface/driver_lr1121_interface_template.c
+    lr1121/lora_lr1121_map.c)
 
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
@@ -82,11 +83,14 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/llcc68/interface
     ${CMAKE_CURRENT_SOURCE_DIR}/llcc68/example
     ${CMAKE_CURRENT_SOURCE_DIR}/SWDR001/src
+    ${CMAKE_CURRENT_SOURCE_DIR}/lr1121
     ${CMAKE_CURRENT_SOURCE_DIR}/lr1121/interface)
 
 # Add project symbols (macros)
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined symbols
+    # 关闭 lr11xx 驱动内部的 #warning(与 MCU0 工程定义一致)
+    LR11XX_DISABLE_WARNINGS
 )
 
 # Remove wrong libob.a library dependency when using cpp files
