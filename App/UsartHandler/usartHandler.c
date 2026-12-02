@@ -18,19 +18,19 @@ static uint16_t packetLen = 0;
 
 #define HEADER_LEN  4   // AA BB LEN TYPE，payload 从 [4] 开始
 
-StreamBufferHandle_t uart6_stream;
-SemaphoreHandle_t    uart6_sem;
+StreamBufferHandle_t uart5_stream;
+SemaphoreHandle_t    uart5_sem;
 static uint8_t buffer[STREAM_BUF_SIZE];
 void UsartCallBack(UART_HandleTypeDef *huart,uint16_t Size) {
     BaseType_t xHigherPriorityTaskWoken = pdFALSE;
-    xStreamBufferSendFromISR(uart6_stream,
+    xStreamBufferSendFromISR(uart5_stream,
         buffer,
         Size,
         &xHigherPriorityTaskWoken
         );
-    xSemaphoreGiveFromISR(uart6_sem, &xHigherPriorityTaskWoken);   /* 信号量唤醒任务 */
-    HAL_UARTEx_ReceiveToIdle_DMA(&huart6, buffer, STREAM_BUF_SIZE);
-    __HAL_DMA_DISABLE_IT(&hdma_usart6_rx, DMA_IT_HT);
+    xSemaphoreGiveFromISR(uart5_sem, &xHigherPriorityTaskWoken);   /* 信号量唤醒任务 */
+    HAL_UARTEx_ReceiveToIdle_DMA(&huart5, buffer, STREAM_BUF_SIZE);
+    __HAL_DMA_DISABLE_IT(&hdma_uart5_rx, DMA_IT_HT);
     portYIELD_FROM_ISR(xHigherPriorityTaskWoken);
 }
 void ByteRead(uint8_t byte) {
@@ -68,9 +68,9 @@ void UsartDataProcess(void) {
 
     for (;;) {
         /* 阻塞等信号量: ISR 来数据才唤醒, 非轮询 */
-        xSemaphoreTake(uart6_sem, portMAX_DELAY);
+        xSemaphoreTake(uart5_sem, portMAX_DELAY);
         /* 取出当前可读数据(非阻塞), 取空为止之后再等信号量 */
-        size_t size = xStreamBufferReceive(uart6_stream, tmpBuffer, STREAM_BUF_SIZE, 0);
+        size_t size = xStreamBufferReceive(uart5_stream, tmpBuffer, STREAM_BUF_SIZE, 0);
         if (size <= 0) {
             continue;   /* 信号量对上了但没数据, 回到等待 */
         }
@@ -96,18 +96,18 @@ void UsartDataProcess(void) {
     */
 
 void InitUsart(void) {
-    uart6_stream = xStreamBufferCreate(STREAM_BUF_SIZE,0);
-    if (uart6_stream == NULL) {
+    uart5_stream = xStreamBufferCreate(STREAM_BUF_SIZE,0);
+    if (uart5_stream == NULL) {
         printf("USART STREAM CREATE FAILED\r\n");
         return;
     }
-    uart6_sem = xSemaphoreCreateCounting(8, 0);
-    if (uart6_sem == NULL) {
+    uart5_sem = xSemaphoreCreateCounting(8, 0);
+    if (uart5_sem == NULL) {
         printf("USART SEM CREATE FAILED\r\n");
         return;
     }
-    HAL_UARTEx_ReceiveToIdle_DMA(&huart6, buffer, STREAM_BUF_SIZE);
-    __HAL_DMA_DISABLE_IT(&hdma_usart6_rx, DMA_IT_HT);
+    HAL_UARTEx_ReceiveToIdle_DMA(&huart5, buffer, STREAM_BUF_SIZE);
+    __HAL_DMA_DISABLE_IT(&hdma_uart5_rx, DMA_IT_HT);
 }
 
 void processData(uint8_t type, uint8_t *data, uint8_t len) {

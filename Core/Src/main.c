@@ -98,7 +98,7 @@ int main(void)
   MX_SPI1_Init();
   MX_SPI2_Init();
   MX_SPI3_Init();
-  MX_USART6_UART_Init();
+  MX_UART5_UART_Init();
   MX_SPI5_Init();
   /* USER CODE BEGIN 2 */
   printf("process is runing\r\n");
@@ -180,7 +180,7 @@ void SystemClock_Config(void)
 /* USER CODE BEGIN 4 */
 int _write(int fd, char *ptr, int len)
 {
-  HAL_UART_Transmit(&huart6, (uint8_t *)ptr, len, 0xFFFF);
+  HAL_UART_Transmit(&huart5, (uint8_t *)ptr, len, 0xFFFF);
   return len;
 }
 /* USER CODE END 4 */

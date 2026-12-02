@@ -10,9 +10,9 @@
 #include "queue.h"
 #include "semphr.h"
 #include "stream_buffer.h"
-extern StreamBufferHandle_t uart6_stream;
-extern SemaphoreHandle_t    uart6_sem;
-extern DMA_HandleTypeDef hdma_usart6_rx;
+extern StreamBufferHandle_t uart5_stream;
+extern SemaphoreHandle_t    uart5_sem;
+extern DMA_HandleTypeDef hdma_uart5_rx;
 void UsartDataProcess(void);
 void UsartCallBack(UART_HandleTypeDef *huart,uint16_t Size);
 void InitUsart(void);
