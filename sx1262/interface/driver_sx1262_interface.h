@@ -38,6 +38,7 @@
 #define DRIVER_SX1262_INTERFACE_H
 
 #include "driver_sx1262.h"
+#include "../../common/LoraStruct.h"
 
 #ifdef __cplusplus
 extern "C"{
@@ -160,6 +161,13 @@ void sx1262_interface_debug_print(const char *const fmt, ...);
  * @note      none
  */
 void sx1262_interface_receive_callback(uint16_t type, uint8_t *buf, uint16_t len);
+
+/**
+ * @brief     interface set instance
+ * @param[in] *inst pointer to a LoraInstance
+ * @note      none
+ */
+void sx1262_interface_set_instance(LoraInstance *inst);
 
 /**
  * @}

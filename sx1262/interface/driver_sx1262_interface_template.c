@@ -40,6 +40,20 @@
 #include "cmsis_os.h"
 #include <stdarg.h>
 
+/* 当前绑定的 LoRa 实例:引脚/SPI 全部从 inst->hw 读取(由 LoraDevice 在
+ * bind 时注入),不再使用模板里的硬编码宏。 */
+static LoraInstance *s_sx1262_inst = NULL;
+
+/**
+ * @brief  interface set instance
+ * @param[in] *inst pointer to a LoraInstance
+ * @note   none
+ */
+void sx1262_interface_set_instance(LoraInstance *inst)
+{
+    s_sx1262_inst = inst;
+}
+
 /* SPI 总线互斥锁:SX1262(hspi2) 的 SPI 会被多个任务并发调用
  * (IRQ 读任务 / 芯片业务任务 / TCP 命令上下文),不互斥时
  * HAL 状态被交错破坏,配合 HAL_MAX_DELAY 会把任务冻死在 SPI 等待里。 */
@@ -93,7 +107,7 @@ uint8_t sx1262_interface_spi_deinit(void)
 static void sx_wait_busy(void)
 {
     uint32_t t0 = HAL_GetTick();
-    while (HAL_GPIO_ReadPin(SX_BUSY_GPIO_Port, SX_BUSY_Pin) == GPIO_PIN_SET)
+    while (HAL_GPIO_ReadPin(s_sx1262_inst->hw.busy.Gpio, s_sx1262_inst->hw.busy.pin) == GPIO_PIN_SET)
     {
         if (HAL_GetTick() - t0 > 200)
         {
@@ -114,25 +128,25 @@ uint8_t sx1262_interface_spi_write_read(uint8_t *in_buf, uint32_t in_len,
         return 1;
     }
     sx_wait_busy();
-    HAL_GPIO_WritePin(SX_CS_GPIO_Port, SX_CS_Pin, GPIO_PIN_RESET);
+    HAL_GPIO_WritePin(s_sx1262_inst->hw.cs.Gpio, s_sx1262_inst->hw.cs.pin, GPIO_PIN_RESET);
     if (out_buf == NULL || out_len == 0)
     {
         /* 纯写:整条命令一次发完,必须等芯片处理完(BUSY 拉低)再抬高 CS */
-        st = HAL_SPI_Transmit(&hspi2, in_buf, in_len, HAL_MAX_DELAY);
+        st = HAL_SPI_Transmit(s_sx1262_inst->hw.spi, in_buf, in_len, HAL_MAX_DELAY);
         sx_wait_busy();
     }
     else
     {
         /* 读:命令一次发完,等 BUSY 拉低后读数据;首字节是芯片状态,
          * 正好是驱动约定的 out_buf[0],不要额外再抢一字节。 */
-        st = HAL_SPI_Transmit(&hspi2, in_buf, in_len, HAL_MAX_DELAY);
+        st = HAL_SPI_Transmit(s_sx1262_inst->hw.spi, in_buf, in_len, HAL_MAX_DELAY);
         if (st == HAL_OK)
         {
             sx_wait_busy();
-            st = HAL_SPI_Receive(&hspi2, out_buf, out_len, HAL_MAX_DELAY);
+            st = HAL_SPI_Receive(s_sx1262_inst->hw.spi, out_buf, out_len, HAL_MAX_DELAY);
         }
     }
-    HAL_GPIO_WritePin(SX_CS_GPIO_Port, SX_CS_Pin, GPIO_PIN_SET);
+    HAL_GPIO_WritePin(s_sx1262_inst->hw.cs.Gpio, s_sx1262_inst->hw.cs.pin, GPIO_PIN_SET);
     osMutexRelease(s_sx1262_spi_mutex);
 
     return (st == HAL_OK) ? 0 : 1;
@@ -172,7 +186,7 @@ uint8_t sx1262_interface_reset_gpio_deinit(void)
  */
 uint8_t sx1262_interface_reset_gpio_write(uint8_t data)
 {
-    HAL_GPIO_WritePin(SX_REST_GPIO_Port, SX_REST_Pin,
+    HAL_GPIO_WritePin(s_sx1262_inst->hw.reset.Gpio, s_sx1262_inst->hw.reset.pin,
                       data ? GPIO_PIN_SET : GPIO_PIN_RESET);
     return 0;
 }
@@ -215,7 +229,7 @@ uint8_t sx1262_interface_busy_gpio_read(uint8_t *value)
     {
         return 1;
     }
-    *value = (HAL_GPIO_ReadPin(SX_BUSY_GPIO_Port, SX_BUSY_Pin) == GPIO_PIN_SET) ? 1 : 0;
+    *value = (HAL_GPIO_ReadPin(s_sx1262_inst->hw.busy.Gpio, s_sx1262_inst->hw.busy.pin) == GPIO_PIN_SET) ? 1 : 0;
     return 0;
 }
 
