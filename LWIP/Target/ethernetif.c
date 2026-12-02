@@ -615,7 +615,6 @@ void HAL_ETH_MspInit(ETH_HandleTypeDef* ethHandle)
     __HAL_RCC_GPIOC_CLK_ENABLE();
     __HAL_RCC_GPIOA_CLK_ENABLE();
     __HAL_RCC_GPIOB_CLK_ENABLE();
-    __HAL_RCC_GPIOG_CLK_ENABLE();
     /**ETH GPIO Configuration
     PC1     ------> ETH_MDC
     PA1     ------> ETH_REF_CLK
@@ -624,8 +623,8 @@ void HAL_ETH_MspInit(ETH_HandleTypeDef* ethHandle)
     PC4     ------> ETH_RXD0
     PC5     ------> ETH_RXD1
     PB11     ------> ETH_TX_EN
-    PG13     ------> ETH_TXD0
-    PG14     ------> ETH_TXD1
+    PB12     ------> ETH_TXD0
+    PB13     ------> ETH_TXD1
     */
     GPIO_InitStruct.Pin = GPIO_PIN_1|GPIO_PIN_4|GPIO_PIN_5;
     GPIO_InitStruct.Mode = GPIO_MODE_AF_PP;
@@ -641,45 +640,30 @@ void HAL_ETH_MspInit(ETH_HandleTypeDef* ethHandle)
     GPIO_InitStruct.Alternate = GPIO_AF11_ETH;
     HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
 
-    GPIO_InitStruct.Pin = GPIO_PIN_11;
+    GPIO_InitStruct.Pin = GPIO_PIN_11|GPIO_PIN_12|GPIO_PIN_13;
     GPIO_InitStruct.Mode = GPIO_MODE_AF_PP;
     GPIO_InitStruct.Pull = GPIO_NOPULL;
     GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
     GPIO_InitStruct.Alternate = GPIO_AF11_ETH;
     HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
 
-    GPIO_InitStruct.Pin = GPIO_PIN_13|GPIO_PIN_14;
-    GPIO_InitStruct.Mode = GPIO_MODE_AF_PP;
-    GPIO_InitStruct.Pull = GPIO_NOPULL;
-    GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
-    GPIO_InitStruct.Alternate = GPIO_AF11_ETH;
-    HAL_GPIO_Init(GPIOG, &GPIO_InitStruct);
-
     /* Peripheral interrupt init */
     HAL_NVIC_SetPriority(ETH_IRQn, 5, 0);
     HAL_NVIC_EnableIRQ(ETH_IRQn);
   /* USER CODE BEGIN ETH_MspInit 1 */
-    /* 使能 PHY 参考时钟：MCO1(PA8) 输出 HSE 25MHz */
-    __HAL_RCC_GPIOA_CLK_ENABLE();
-    GPIO_InitStruct.Pin   = GPIO_PIN_8;
-    GPIO_InitStruct.Mode  = GPIO_MODE_AF_PP;
-    GPIO_InitStruct.Pull  = GPIO_NOPULL;
-    GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
-    GPIO_InitStruct.Alternate = GPIO_AF0_MCO;        // MCO1 复用 AF0
-    HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
-    HAL_RCC_MCOConfig(RCC_MCO1, RCC_MCO1SOURCE_HSE, RCC_MCODIV_1);
+    /* PHY 参考时钟：不再由 MCU 的 MCO1(PA8) 输出，改由 PHY 侧提供
+     * 50MHz，经 PA1(ETH_REF_CLK) 送入 MAC 的 RMII 接口。 */
 
-    /* 使能 PHY 复位脚：PI1 配推挽输出，先拉低再拉高释放 PHY */
-    __HAL_RCC_GPIOI_CLK_ENABLE();
-    GPIO_InitStruct.Pin   = GPIO_PIN_1;
+    /* 使能 PHY 复位脚：PA3 配推挽输出，先拉低再拉高释放 PHY */
+    GPIO_InitStruct.Pin   = GPIO_PIN_3;
     GPIO_InitStruct.Mode  = GPIO_MODE_OUTPUT_PP;
     GPIO_InitStruct.Pull  = GPIO_NOPULL;
     GPIO_InitStruct.Speed = GPIO_SPEED_FREQ_LOW;
-    HAL_GPIO_Init(GPIOI, &GPIO_InitStruct);
+    HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
 
-    HAL_GPIO_WritePin(GPIOI, GPIO_PIN_1, GPIO_PIN_RESET);   /* 拉低复位 */
+    HAL_GPIO_WritePin(GPIOA, GPIO_PIN_3, GPIO_PIN_RESET);   /* 拉低复位 */
     { volatile uint32_t d; for(d=0; d<0x20000; d++); }      /* 短延时 */
-    HAL_GPIO_WritePin(GPIOI, GPIO_PIN_1, GPIO_PIN_SET);     /* 拉高释放 */
+    HAL_GPIO_WritePin(GPIOA, GPIO_PIN_3, GPIO_PIN_SET);     /* 拉高释放 */
     { volatile uint32_t d; for(d=0; d<0x20000; d++); }
 
   /* USER CODE END ETH_MspInit 1 */
@@ -704,16 +688,14 @@ void HAL_ETH_MspDeInit(ETH_HandleTypeDef* ethHandle)
     PC4     ------> ETH_RXD0
     PC5     ------> ETH_RXD1
     PB11     ------> ETH_TX_EN
-    PG13     ------> ETH_TXD0
-    PG14     ------> ETH_TXD1
+    PB12     ------> ETH_TXD0
+    PB13     ------> ETH_TXD1
     */
     HAL_GPIO_DeInit(GPIOC, GPIO_PIN_1|GPIO_PIN_4|GPIO_PIN_5);
 
     HAL_GPIO_DeInit(GPIOA, GPIO_PIN_1|GPIO_PIN_2|GPIO_PIN_7);
 
-    HAL_GPIO_DeInit(GPIOB, GPIO_PIN_11);
-
-    HAL_GPIO_DeInit(GPIOG, GPIO_PIN_13|GPIO_PIN_14);
+    HAL_GPIO_DeInit(GPIOB, GPIO_PIN_11|GPIO_PIN_12|GPIO_PIN_13);
 
     /* Peripheral interrupt Deinit*/
     HAL_NVIC_DisableIRQ(ETH_IRQn);
