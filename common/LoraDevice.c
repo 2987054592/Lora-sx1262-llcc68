@@ -15,21 +15,23 @@
 #include "driver_sx1262_interface.h"
 
 uint8_t lora_driver_bind(LoraInstance *inst, void *handle) {
-    /* 先做一次厂商规格的长复位(50ms 低 / 20ms 高),避免芯片停在 BUSY 卡死态 */
-    if (inst->chip == LORA_CHIP_SX1262) {
-        HAL_GPIO_WritePin(SX_REST_GPIO_Port, SX_REST_Pin, GPIO_PIN_RESET);
-        HAL_Delay(50);
-        HAL_GPIO_WritePin(SX_REST_GPIO_Port, SX_REST_Pin, GPIO_PIN_SET);
-        HAL_Delay(20);
-    } else {
-        HAL_GPIO_WritePin(LC68_REST_GPIO_Port, LC68_REST_Pin, GPIO_PIN_RESET);
-        HAL_Delay(50);
-        HAL_GPIO_WritePin(LC68_REST_GPIO_Port, LC68_REST_Pin, GPIO_PIN_SET);
-        HAL_Delay(20);
+    /* 先做厂商规格的长复位(50ms 低 / 20ms 高),避免芯片停在 BUSY 卡死态。
+     * 复位脚统一走 inst->hw.reset(由 LoraManager 在 bind 前填充);
+     * 若未填充(防御)退回按 chip 选宏。 */
+    GPIO_TypeDef *rst_port = inst->hw.reset.Gpio;
+    uint16_t      rst_pin  = inst->hw.reset.pin;
+    if (rst_port == NULL) {
+        rst_port = (inst->chip == LORA_CHIP_SX1262) ? SX_REST_GPIO_Port : LC68_REST_GPIO_Port;
+        rst_pin  = (inst->chip == LORA_CHIP_SX1262) ? SX_REST_Pin        : LC68_REST_Pin;
     }
+    HAL_GPIO_WritePin(rst_port, rst_pin, GPIO_PIN_RESET);
+    HAL_Delay(50);
+    HAL_GPIO_WritePin(rst_port, rst_pin, GPIO_PIN_SET);
+    HAL_Delay(20);
     switch (inst->chip) {
         case LORA_CHIP_SX1262: {
             sx1262_handle_t *h = (sx1262_handle_t *)handle;
+            sx1262_interface_set_instance(inst);
             DRIVER_SX1262_LINK_INIT(h, sx1262_handle_t);
             DRIVER_SX1262_LINK_SPI_INIT(h, sx1262_interface_spi_init);
             DRIVER_SX1262_LINK_SPI_DEINIT(h, sx1262_interface_spi_deinit);
@@ -52,6 +54,7 @@ uint8_t lora_driver_bind(LoraInstance *inst, void *handle) {
         }
         case LORA_CHIP_LLCC68: {
             llcc68_handle_t *h = (llcc68_handle_t *)handle;
+            llcc68_interface_set_instance(inst);
             DRIVER_LLCC68_LINK_INIT(h, llcc68_handle_t);
             DRIVER_LLCC68_LINK_SPI_INIT(h, llcc68_interface_spi_init);
             DRIVER_LLCC68_LINK_SPI_DEINIT(h, llcc68_interface_spi_deinit);
