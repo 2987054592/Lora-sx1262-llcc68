@@ -151,7 +151,10 @@ See http://www.FreeRTOS.org/RTOS-Cortex-M3-M4.html. */
 /* Normal assert() semantics without relying on the provision of an assert.h
 header file. */
 /* USER CODE BEGIN 1 */
-#define configASSERT( x ) if ((x) == 0) {taskDISABLE_INTERRUPTS(); for( ;; );}
+/* FreeRTOS 断言失败取证(实现见 FreeRtosHandler.c):把失败位置(文件+行号)写进 RTC 备份寄存器后停机,
+ * 下次开机由 main 的 [FAULT] 打印出来。原来是直接关中断死循环,现场什么都留不下。 */
+void vAssertFailed(unsigned long line, const char *file);
+#define configASSERT( x ) if ((x) == 0) { vAssertFailed(__LINE__, __FILE__); }
 /* USER CODE END 1 */
 
 /* Definitions that map the FreeRTOS port interrupt handlers to their CMSIS

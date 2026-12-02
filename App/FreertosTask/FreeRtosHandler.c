@@ -220,10 +220,17 @@ void LoraChipTask(void *argument) {
         uint32_t timeout = portMAX_DELAY;
         if (inst->rt != NULL && inst->rt->running) {
             if (inst->rt->phase == LORA_PHASE_TX) {
-                /* 发完等 TX_DONE(interval+500);包间等待用 interval */
-                timeout = (inst->rt->radio == LORA_RADIO_TX)
-                          ? (inst->rt->tx_interval_ms + 500)
-                          : inst->rt->tx_interval_ms;
+                if (inst->rt->radio == LORA_RADIO_TX) {
+                    /* 发完等 TX_DONE:给 interval+500 的容忍窗 */
+                    timeout = (uint32_t)inst->rt->tx_interval_ms + 500;
+                } else {
+                    /* 包间等待:只等"距离上一包还差多少",保证严格按 interval 发,
+                     * 又不会因为固定睡满一个 interval 把周期拉长 */
+                    uint32_t elapsed = HAL_GetTick() - inst->rt->tx_sent_ms;
+                    timeout = (elapsed >= inst->rt->tx_interval_ms)
+                              ? 1                                        /* 已到点,立即发 */
+                              : (uint32_t)(inst->rt->tx_interval_ms - elapsed);
+                }
             } else {
                 timeout = inst->rt->rx_timeout_ms;
             }
@@ -336,4 +343,41 @@ void LoraInitTask(void *argument) {
      * 不再需要独立的 TX 信源任务 LoraTestTask。 */
     vTaskDelete(NULL);
 
+}
+
+/* ================= 故障取证钩子 =================
+ * 现场已无法可靠打印(HardFault/断言时串口可能已废),先把原因写进 RTC 备份寄存器,
+ * 该域跨 IWDG/软复位保留,下次开机由 main 的 [FAULT] 打印出来。 */
+void vAssertFailed(unsigned long line, const char *file) {
+    const char *p = file;
+    const char *base = file;
+    __HAL_RCC_PWR_CLK_ENABLE();
+    HAL_PWR_EnableBkUpAccess();
+    __HAL_RCC_RTC_ENABLE();
+    for (; *p != '\0'; p++) {                      /* 取文件名(去掉目录) */
+        if (*p == '/' || *p == '\\') {
+            base = p + 1;
+        }
+    }
+    RTC->BKP6R = (line != 0UL) ? (uint32_t)line : 1UL;   /* 失败源码行号 */
+    RTC->BKP7R = ((uint32_t)(uint8_t)base[0] << 24) |    /* 文件名前 4 字节 */
+                 ((uint32_t)(uint8_t)base[1] << 16) |
+                 ((uint32_t)(uint8_t)base[2] << 8)  |
+                  (uint32_t)(uint8_t)base[3];
+    taskDISABLE_INTERRUPTS();
+    for (;;) { }
+}
+
+void vApplicationStackOverflowHook(TaskHandle_t xTask, signed char *pcTaskName) {
+    (void)xTask;
+    __HAL_RCC_PWR_CLK_ENABLE();
+    HAL_PWR_EnableBkUpAccess();
+    __HAL_RCC_RTC_ENABLE();
+    RTC->BKP4R = ((uint32_t)(uint8_t)pcTaskName[0] << 24) |   /* 任务名前 4 字节 */
+                 ((uint32_t)(uint8_t)pcTaskName[1] << 16) |
+                 ((uint32_t)(uint8_t)pcTaskName[2] << 8)  |
+                  (uint32_t)(uint8_t)pcTaskName[3];
+    RTC->BKP5R = 0x5A17UL;
+    taskDISABLE_INTERRUPTS();
+    for (;;) { }
 }

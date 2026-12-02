@@ -515,6 +515,9 @@ static void lora_rt_next(LoraInstance *inst);
 static void lora_tx_step(LoraInstance *inst);                /* TX 的单步处理(由 lora_rt_step 调度) */
 static void lora_host_preempt_current(LoraInstance *inst);   /* 抢占清理:自然结束/STOP/启动覆盖共用 */
 
+/* 芯片疑似楔死(CAD 连续软超时 / TX 超时等):不做硬件复位(拉 NRST 的阻塞复位
+ * 流程本身可能加重卡死),统一"停当前任务 + 向上位机上报异常结束"。 */
+
 /* 命中上报(只报告命中):拼 lora_ap_hit_t 定长帧走 TCP 发送队列。
  * CAD_DETECTED 报一次(CAD 检出),RX_DONE 确认后重报一次(带实测 RSSI/SNR 与帧计数)。
  * 单点模式(MONITOR/GUARD)与 SCAN 不同:不经扫描表,直接用 tgt_item/tgt_res。 */
@@ -604,7 +607,20 @@ static void lora_rt_step(LoraInstance *inst) {
                        pname, (unsigned)cur_idx, (unsigned)s_cad_to_cnt[inst->chip],
                        st8, (unsigned)((st8 >> 4) & 0x07), fl, de);
             }
-            lora_rt_fire(inst);
+            /* 连续 5 次软超时认为芯片 CAD 引擎卡死:不再做硬件复位(阻塞复位
+             * 流程会加重卡死),直接停当前任务并向上位机上报异常结束。 */
+            if (s_cad_to_cnt[inst->chip] == 5) {
+                s_cad_to_cnt[inst->chip] = 0;
+                printf("[%s] CAD dead x5 -> task stop & report\r\n", pname);
+                lora_ap_stat_t st;
+                lora_host_fill_stat(inst, 1, &st);   /* 1=任务结束汇总 */
+                st.result   = 1;                     /* 1=异常结束 */
+                st.err_code = 6;                     /* 6=芯片卡死(连续 CAD 超时) */
+                EthTcpSendPacket(AP_PACKET_TASK_FINISHED, (const uint8_t *)&st, sizeof(st));
+                lora_host_preempt_current(inst);     /* 统一清理:STANDBY + 清残留事件/通知 */
+            } else {
+                lora_rt_fire(inst);
+            }
         }
         return;
     }
@@ -1129,7 +1145,7 @@ static void lora_tx_send_one(LoraInstance *inst) {
 }
 
 /* TX 单步处理(由 lora_chip_process -> lora_rt_step 调度,一次唤醒一步):
- *   radio=IDLE : 发一包,记下发送时刻,radio=TX
+ *   radio=IDLE : 距上一包已满 interval 才发一包,记下发送时刻,radio=TX
  *   radio=TX   : TX_DONE -> radio=IDLE(等下一个 interval 再发)
  *                超过 interval+500ms 仍无 TX_DONE -> 停止 TX 并上报上位机
  * 不使用 while/不阻塞任务,节奏由 LoraChipTask 的 ulTaskNotifyTake 超时控制。
@@ -1150,7 +1166,7 @@ static void lora_tx_step(LoraInstance *inst) {
         if ((HAL_GetTick() - rt->tx_sent_ms) < (uint32_t)(rt->tx_interval_ms + 500)) {
             return;
         }
-        /* 真超时:停止 TX,把异常结果返回上位机(不硬复位) */
+        /* 真超时:不再做硬件复位(阻塞复位流程会加重卡死),直接停 TX 上报失败 */
         printf("TX timeout -> stop TX (tx=%u irq=0x%04X)\r\n",
                (unsigned)rt->tx_total, (unsigned)inst->irq_status);
         lora_host_preempt_current(inst);      /* running=0 / phase=IDLE / STANDBY */
@@ -1166,7 +1182,12 @@ static void lora_tx_step(LoraInstance *inst) {
         return;
     }
 
-    /* radio=IDLE:发下一包 */
+    /* radio=IDLE:必须是"到点"才发。DIO1 残留边沿、IRQ 任务重复通知等
+     * 多余唤醒不能提前发下一包,否则 interval 失效、PA 变成连续满占空比发射。 */
+    if ((HAL_GetTick() - rt->tx_sent_ms) < (uint32_t)rt->tx_interval_ms) {
+        inst->irq_status = 0;                 /* 残留事件照清,等节拍到点再发 */
+        return;
+    }
     inst->irq_status = 0;                     /* 清掉上一轮残留事件 */
     lora_tx_send_one(inst);
     rt->tx_sent_ms = HAL_GetTick();

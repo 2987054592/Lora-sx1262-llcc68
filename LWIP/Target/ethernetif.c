@@ -42,8 +42,11 @@
 /* Time to block waiting for transmissions to finish */
 #define ETHIF_TX_TIMEOUT (2000U)
 /* USER CODE BEGIN OS_THREAD_STACK_SIZE_WITH_RTOS */
-/* Stack size of the interface thread */
-#define INTERFACE_THREAD_STACK_SIZE ( 350 )
+/* Stack size of the interface thread(CMSIS-RTOS2 单位是字节)。
+ * CubeMX 默认给的 350 字节不够:ethernetif_input 里 low_level_input/pbuf 分配
+ * 会用到 400+ 字节,收到第一帧就踩穿栈尾,触发栈溢出钩子关中断 -> 5s 后 IWDG 复位
+ * (表现为"刚上电随机重启"和"TX 跑几秒后网口静默断连")。 */
+#define INTERFACE_THREAD_STACK_SIZE ( 1024 )
 /* USER CODE END OS_THREAD_STACK_SIZE_WITH_RTOS */
 /* Network interface name */
 #define IFNAME0 's'
