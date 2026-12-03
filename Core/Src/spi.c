@@ -94,25 +94,26 @@ void MX_SPI2_Init(void)
 }
 /* SPI3 init function */
 SPI_HandleTypeDef hspi3;
+SPI_HandleTypeDef hspi4;
 
-/* LLCC68 走 SPI3:SCK=PB3 MISO=PB4 MOSI=PB5 */
+/* SX1262_1 走 SPI3:SCK=PC10 MISO=PC11 MOSI=PD6 */
 void MX_SPI3_Init(void)
 {
   GPIO_InitTypeDef gi = {0};
 
   __HAL_RCC_SPI3_CLK_ENABLE();
-  __HAL_RCC_GPIOB_CLK_ENABLE();
+  __HAL_RCC_GPIOC_CLK_ENABLE();
+  __HAL_RCC_GPIOD_CLK_ENABLE();
 
-#if defined(__HAL_AFIO_REMAP_SWJ_NOJTAG)
-  __HAL_AFIO_REMAP_SWJ_NOJTAG();                 /* 释放 PB3/PB4(JTAG),保留 SWD 下载 */
-#endif
-
-  gi.Pin = GPIO_PIN_3 | GPIO_PIN_4 | GPIO_PIN_5;
+  gi.Pin = GPIO_PIN_10 | GPIO_PIN_11;
   gi.Mode = GPIO_MODE_AF_PP;
   gi.Pull = GPIO_NOPULL;
   gi.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
   gi.Alternate = GPIO_AF6_SPI3;
-  HAL_GPIO_Init(GPIOB, &gi);
+  HAL_GPIO_Init(GPIOC, &gi);
+
+  gi.Pin = GPIO_PIN_6;
+  HAL_GPIO_Init(GPIOD, &gi);
 
   hspi3.Instance = SPI3;
   hspi3.Init.Mode = SPI_MODE_MASTER;
@@ -121,12 +122,45 @@ void MX_SPI3_Init(void)
   hspi3.Init.CLKPolarity = SPI_POLARITY_LOW;
   hspi3.Init.CLKPhase = SPI_PHASE_1EDGE;
   hspi3.Init.NSS = SPI_NSS_SOFT;
-  hspi3.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_32;
+  hspi3.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_8;
   hspi3.Init.FirstBit = SPI_FIRSTBIT_MSB;
   hspi3.Init.TIMode = SPI_TIMODE_DISABLE;
   hspi3.Init.CRCCalculation = SPI_CRCCALCULATION_DISABLE;
   hspi3.Init.CRCPolynomial = 10;
   if (HAL_SPI_Init(&hspi3) != HAL_OK)
+  {
+    Error_Handler();
+  }
+}
+
+/* SX1262_2 走 SPI4:SCK=PE2 MISO=PE5 MOSI=PE6 */
+void MX_SPI4_Init(void)
+{
+  GPIO_InitTypeDef gi = {0};
+
+  __HAL_RCC_SPI4_CLK_ENABLE();
+  __HAL_RCC_GPIOE_CLK_ENABLE();
+
+  gi.Pin = GPIO_PIN_2 | GPIO_PIN_5 | GPIO_PIN_6;
+  gi.Mode = GPIO_MODE_AF_PP;
+  gi.Pull = GPIO_NOPULL;
+  gi.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
+  gi.Alternate = GPIO_AF5_SPI4;
+  HAL_GPIO_Init(GPIOE, &gi);
+
+  hspi4.Instance = SPI4;
+  hspi4.Init.Mode = SPI_MODE_MASTER;
+  hspi4.Init.Direction = SPI_DIRECTION_2LINES;
+  hspi4.Init.DataSize = SPI_DATASIZE_8BIT;
+  hspi4.Init.CLKPolarity = SPI_POLARITY_LOW;
+  hspi4.Init.CLKPhase = SPI_PHASE_1EDGE;
+  hspi4.Init.NSS = SPI_NSS_SOFT;
+  hspi4.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_8;
+  hspi4.Init.FirstBit = SPI_FIRSTBIT_MSB;
+  hspi4.Init.TIMode = SPI_TIMODE_DISABLE;
+  hspi4.Init.CRCCalculation = SPI_CRCCALCULATION_DISABLE;
+  hspi4.Init.CRCPolynomial = 10;
+  if (HAL_SPI_Init(&hspi4) != HAL_OK)
   {
     Error_Handler();
   }

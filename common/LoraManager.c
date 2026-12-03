@@ -147,26 +147,28 @@ uint8_t LoraInit(void) {
     const lora_scan_item_t *it = &s_default_item;
 
     /* 回调必须在 bind 之前挂好(驱动会把 inst->callBack 拷进 handle,
-     * 且 LibDriver 的 init 会检查回调非空;TX 侧不会真正收到包) */
+     * 且 LibDriver 的 init 会检查回调非空;TX 侧不会真正收到包)。
+     * LR1121 不走 LibDriver 回调(由 LoraDevice.c 直接填 rx_active_buf),
+     * 该字段仅为接口兼容保留。 */
     s_sx1262_inst.chip     = LORA_CHIP_SX1262;
-    s_llcc68_inst.chip     = LORA_CHIP_LLCC68;
+    s_llcc68_inst.chip     = LORA_CHIP_LR1121;   /* 硬件同位置:LLCC68 -> LR1121 */
     s_sx1262_inst.callBack = lora_sx1262_rx_callback;
     s_llcc68_inst.callBack = lora_llcc68_rx_callback;
 
     /* 硬件引脚必须在本文件内唯一确定并落到实例的 hw 字段:
      * interface 层已改为从 inst->hw 读取,不再猜硬编码宏。
-     * 两芯片各挂一路独立 SPI(SX1262=SPI2, LLCC68=SPI3)。 */
+     * 两芯片各挂一路独立 SPI(SX1262=SPI2, LR1121=SPI1)。 */
     s_sx1262_inst.hw.spi   = &hspi2;
     s_sx1262_inst.hw.cs    = (GpioPin){SX_CS_GPIO_Port, SX_CS_Pin};
     s_sx1262_inst.hw.reset = (GpioPin){SX_REST_GPIO_Port, SX_REST_Pin};
     s_sx1262_inst.hw.busy  = (GpioPin){SX_BUSY_GPIO_Port, SX_BUSY_Pin};
     s_sx1262_inst.hw.dio1  = (GpioPin){SX_IQ_GPIO_Port, SX_IQ_Pin};
 
-    s_llcc68_inst.hw.spi   = &hspi3;
-    s_llcc68_inst.hw.cs    = (GpioPin){LC68_CS_GPIO_Port, LC68_CS_Pin};
-    s_llcc68_inst.hw.reset = (GpioPin){LC68_REST_GPIO_Port, LC68_REST_Pin};
-    s_llcc68_inst.hw.busy  = (GpioPin){LC68_BUSY_GPIO_Port, LC68_BUSY_Pin};
-    s_llcc68_inst.hw.dio1  = (GpioPin){LC_IQ_GPIO_Port, LC_IQ_Pin};
+    s_llcc68_inst.hw.spi   = &hspi1;
+    s_llcc68_inst.hw.cs    = (GpioPin){LR1121_NSS_GPIO_Port,   LR1121_NSS_Pin};
+    s_llcc68_inst.hw.reset = (GpioPin){LR1121_RESET_GPIO_Port, LR1121_RESET_Pin};
+    s_llcc68_inst.hw.busy  = (GpioPin){LR1121_BUSY_GPIO_Port,  LR1121_BUSY_Pin};
+    s_llcc68_inst.hw.dio1  = (GpioPin){LR1121_IRQ_GPIO_Port,   LR1121_IRQ_Pin};
 
     /* 实例上的 task = "本芯片的专属业务任务"(每颗芯片一颗 LoraChipTask):
      *   RX/扫描/MONITOR/GUARD 由 DIO1 事件驱动;TX 时由它自己跑 lora_tx_step。 */
@@ -881,12 +883,19 @@ void lora_host_tx_start(LoraInstance *inst, const lora_ap_tx_req_t *req, lora_ap
      * 永久性楔死,CAD/DIO1 引擎全灭,只能靠硬复位恢复;详见 2026-11-30 排障记录)。
      * 实测 -9/-6dBm 安全且能上天,-3dBm 即触发,故固件侧钳制保护。 */
     {
-        int8_t dbm_max = (inst->chip == LORA_CHIP_LLCC68) ? LORA_LC_TX_DBM_MAX
-                                                          : LORA_SX_TX_DBM_MAX;
+        int8_t      dbm_max;
+        const char *tag;
+
+        if (inst->chip == LORA_CHIP_LLCC68) {
+            dbm_max = LORA_LC_TX_DBM_MAX;       tag = "LC";
+        } else if (inst->chip == LORA_CHIP_LR1121) {
+            dbm_max = LORA_LR1121_TX_DBM_MAX;   tag = "LR";
+        } else {
+            dbm_max = LORA_SX_TX_DBM_MAX;       tag = "SX";
+        }
         if (inst->rf.tx_dbm > dbm_max) {
             printf("%s TX power clamp %d -> %d dBm (board TX path marginal)\r\n",
-                   (inst->chip == LORA_CHIP_LLCC68) ? "LC" : "SX",
-                   (int)inst->rf.tx_dbm, (int)dbm_max);
+                   tag, (int)inst->rf.tx_dbm, (int)dbm_max);
             inst->rf.tx_dbm = dbm_max;
         }
     }
