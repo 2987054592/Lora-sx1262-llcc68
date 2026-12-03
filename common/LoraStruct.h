@@ -28,7 +28,7 @@ typedef enum {
  * 这些值对所有芯片一致,由 LoraManager 在实例初始化时灌入 inst->pkt/rf/cad。 */
 #define LORA_SYNC_WORD           0x3444   /**< SX1262/LLCC68:LoRa 公网同步字(16bit 寄存器编码) */
 #define LORA_PREAMBLE_SYMBOLS    8        /**< 前导码 8 个符号 */
-#define LORA_CAD_DET_PEAK        24       /**< CAD 检出峰值(5bit 整数 + 3bit 1/8) */
+#define LORA_CAD_DET_PEAK        45       /**< CAD 检出峰值(5bit 整数 + 3bit 1/8);24 过低导致 LR1121 每个频点误检,暂按 MCU0 优化表取 45 */
 #define LORA_CAD_DET_MIN         10       /**< CAD 最小检出值 */
 
 /* ============================ LR1121 专属常量 ============================
@@ -213,7 +213,9 @@ typedef struct {
 
 #define LORA_DYN_MAX_GROUP  4   /**< 带宽分组上限 */
 #define LORA_DYN_MAX_SF     8   /**< 单分组内 SF 集合上限 */
-#define LORA_DYN_MAX_ITEMS  2048/**< 动态展开总条目上限（idx 反推越界保护） */
+/* 4 颗芯片各一张结果表(3×SX1262 + 1×LR1121)。
+ * 单表 1024 项 × 12B ≈ 12KB,四张 ≈ 48KB,与原来两张 2048 项占用持平。 */
+#define LORA_DYN_MAX_ITEMS  1024/**< 动态展开总条目上限（idx 反推越界保护） */
 
 typedef struct {
     uint8_t bw;         /**< 带宽 lora_bw_t */
@@ -407,11 +409,13 @@ struct _ap_lora_runtime {
     uint16_t tx_interval_ms;                   /* 发送间隔(0=用默认 200ms) */
     uint32_t tx_total;                         /* 本芯片累计已发总包数 */
     uint32_t tx_sent_ms;                       /* 上一包 SetTx 的时刻(用于 TX 超时判别) */
+    uint32_t last_fire_ms;                     /**< 最近一次下发 CAD/RX 的时刻(软超时窗口起点) */
 };
 
 /* ============================ 芯片实例 ============================ */
 struct _LoraInstance {
     lora_chip_t chip;           /**< 芯片类型 */
+    uint8_t     id;             /**< 逻辑芯片号(上位机 cmd.chip 用的编号 0..3) */
     LoraHw      hw;             /**< 硬件引脚 */
 
     LoraModParams mod;          /**< 调制参数 */
@@ -423,6 +427,7 @@ struct _LoraInstance {
     volatile uint8_t    ready;    /**< 1=芯片初始化完成;IRQ 任务据此丢弃复位/上电毛刺中断 */
     ap_lora_runtime_t  *rt;       /**< 专属运行时（1:1） */
     TaskHandle_t        task;     /**< 本实例的芯片专属业务任务(RX/扫描 + TX 发送),不是中断标记任务 */
+    TaskHandle_t        rx_task;  /**< 本实例的接收任务(DIO1 读数据),ISR 按此通知 */
     SemaphoreHandle_t   irq_sem;  /**< DIO1 信号量 */
 
     uint8_t  *rx_buf;             /**< 接收缓冲(bind 时指向驱动接收区) */

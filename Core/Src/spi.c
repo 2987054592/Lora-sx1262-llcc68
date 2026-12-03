@@ -78,7 +78,7 @@ void MX_SPI2_Init(void)
   hspi2.Init.CLKPolarity = SPI_POLARITY_LOW;
   hspi2.Init.CLKPhase = SPI_PHASE_1EDGE;
   hspi2.Init.NSS = SPI_NSS_SOFT;
-  hspi2.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_32;
+  hspi2.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_4;   /* 与 MCU0 对齐:APB1 45MHz / 4 ≈ 11.25MHz */
   hspi2.Init.FirstBit = SPI_FIRSTBIT_MSB;
   hspi2.Init.TIMode = SPI_TIMODE_DISABLE;
   hspi2.Init.CRCCalculation = SPI_CRCCALCULATION_DISABLE;
@@ -112,7 +112,11 @@ void MX_SPI3_Init(void)
   gi.Alternate = GPIO_AF6_SPI3;
   HAL_GPIO_Init(GPIOC, &gi);
 
+  /* PD6 的 SPI3_MOSI 复用号是 AF5(不是 AF6),与 MCU0 的
+   * smtc_hal_mcu_spi_stm32f4.c SPI3 分支保持一致;写成 AF6 时 MOSI 无输出,
+   * 表现为 SX1262_1 读回 0xAA/0xAAAA/0xFFFF、CAD 永不返回。 */
   gi.Pin = GPIO_PIN_6;
+  gi.Alternate = GPIO_AF5_SPI3;
   HAL_GPIO_Init(GPIOD, &gi);
 
   hspi3.Instance = SPI3;
@@ -122,7 +126,7 @@ void MX_SPI3_Init(void)
   hspi3.Init.CLKPolarity = SPI_POLARITY_LOW;
   hspi3.Init.CLKPhase = SPI_PHASE_1EDGE;
   hspi3.Init.NSS = SPI_NSS_SOFT;
-  hspi3.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_8;
+  hspi3.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_4;   /* 与 MCU0 对齐:APB1 45MHz / 4 ≈ 11.25MHz */
   hspi3.Init.FirstBit = SPI_FIRSTBIT_MSB;
   hspi3.Init.TIMode = SPI_TIMODE_DISABLE;
   hspi3.Init.CRCCalculation = SPI_CRCCALCULATION_DISABLE;

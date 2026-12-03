@@ -21,7 +21,9 @@
 
 uint8_t LoraInit(void);                     // 初始化两颗芯片 + 配置 DIO1 + 进入连续接收,0=成功
 LoraInstance *lora_get_sx1262(void);        // 取 SX1262 实例
-LoraInstance *lora_get_llcc68(void);        // 取 LLCC68 实例
+LoraInstance *lora_get_llcc68(void);
+LoraInstance *lora_get_sx1262_1(void);
+LoraInstance *lora_get_sx1262_2(void);        // 取 LLCC68 实例
 LoraInstance *lora_get_by_chip(uint8_t chip); // 芯片号(0=SX1262 1=LLCC68)->实例;未知返回 NULL
 void lora_rx_receive(LoraInstance *inst);   // IRQ 任务里调用:STANDBY 下读包并重挂接收(参数化)
 void lora_chip_process(LoraInstance *inst); // 芯片业务任务里调用:只做业务(参数化)

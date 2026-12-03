@@ -169,6 +169,38 @@ void sx1262_interface_receive_callback(uint16_t type, uint8_t *buf, uint16_t len
  */
 void sx1262_interface_set_instance(LoraInstance *inst);
 
+/* ---- SX1262_1 / SX1262_2 专用 interface 符号 ----
+ * LibDriver 的 interface 回调不带 handle,只能靠静态实例区分芯片;
+ * 三颗 SX1262 在同一个 .c 里用"槽位 + 薄包装"实现,set_instance 按 inst->id 归档。
+ * 这里只声明各自的回调符号,供 LINK 宏使用。 */
+uint8_t sx1262_1_interface_spi_init(void);
+uint8_t sx1262_1_interface_spi_deinit(void);
+uint8_t sx1262_1_interface_spi_write_read(uint8_t *in_buf, uint32_t in_len,
+                                          uint8_t *out_buf, uint32_t out_len);
+uint8_t sx1262_1_interface_reset_gpio_init(void);
+uint8_t sx1262_1_interface_reset_gpio_deinit(void);
+uint8_t sx1262_1_interface_reset_gpio_write(uint8_t data);
+uint8_t sx1262_1_interface_busy_gpio_init(void);
+uint8_t sx1262_1_interface_busy_gpio_deinit(void);
+uint8_t sx1262_1_interface_busy_gpio_read(uint8_t *value);
+void sx1262_1_interface_delay_ms(uint32_t ms);
+void sx1262_1_interface_debug_print(const char *const fmt, ...);
+void sx1262_1_interface_receive_callback(uint16_t type, uint8_t *buf, uint16_t len);
+
+uint8_t sx1262_2_interface_spi_init(void);
+uint8_t sx1262_2_interface_spi_deinit(void);
+uint8_t sx1262_2_interface_spi_write_read(uint8_t *in_buf, uint32_t in_len,
+                                          uint8_t *out_buf, uint32_t out_len);
+uint8_t sx1262_2_interface_reset_gpio_init(void);
+uint8_t sx1262_2_interface_reset_gpio_deinit(void);
+uint8_t sx1262_2_interface_reset_gpio_write(uint8_t data);
+uint8_t sx1262_2_interface_busy_gpio_init(void);
+uint8_t sx1262_2_interface_busy_gpio_deinit(void);
+uint8_t sx1262_2_interface_busy_gpio_read(uint8_t *value);
+void sx1262_2_interface_delay_ms(uint32_t ms);
+void sx1262_2_interface_debug_print(const char *const fmt, ...);
+void sx1262_2_interface_receive_callback(uint16_t type, uint8_t *buf, uint16_t len);
+
 /**
  * @}
  */

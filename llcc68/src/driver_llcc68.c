@@ -347,42 +347,30 @@ static uint8_t a_llcc68_spi_read_buffer(llcc68_handle_t *handle, uint8_t offset,
  *            - 1 busy or error
  * @note      none
  */
+/* BUSY 紧循环轮询上限:约 2e6 次 ≈ 1s(180MHz,每次含 GPIO 读的函数链),
+ * 与原实现的 100 × delay_ms(10) 超时量级保持一致 */
+#define LLCC68_BUSY_SPIN_MAX    2000000UL
+
 static uint8_t a_llcc68_check_busy(llcc68_handle_t *handle)
 {
-    uint8_t level;
-    uint8_t timeout;
+    uint8_t  level;
+    uint32_t spin = 0;
     
-    timeout = 100;                                            /* set max 100 */
-    
+    /* 紧循环轮询(µs 级),与 MCU0 的 sx126x_hal_wait_on_busy 行为一致。
+     * 原实现在 BUSY 为高时 delay_ms(10),一个扫描点 ~10 条命令就被抬高到约 100ms。 */
     while (1)                                                 /* loop */
     {
         if (handle->busy_gpio_read((uint8_t *)&level) != 0)   /* read busy gpio */
         {
-             return 1;                                        /* return error */
+            return 1;                                         /* return error */
         }
-        else
+        if (level == 0)                                       /* check level */
         {
-            if (level == 0)                                   /* check level */
-            {
-                return 0;                                     /* success return 0 */
-            }
-            else if ((level == 1) && (timeout != 0))          /* check level and timeout */
-            {
-                handle->delay_ms(10);                         /* delay 10 ms */
-                timeout--;                                    /* timeout-- */
-                if (timeout != 0)                             /* check timeout */
-                {
-                    continue;                                 /* continue */
-                }
-                else
-                {
-                    return 1;                                 /* return error */
-                }
-            }
-            else
-            {
-                return 1;                                     /* return error */
-            }
+            return 0;                                         /* success return 0 */
+        }
+        if (++spin > LLCC68_BUSY_SPIN_MAX)                    /* check timeout */
+        {
+            return 1;                                         /* return error */
         }
     }
 }

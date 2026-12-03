@@ -78,10 +78,14 @@ const osThreadAttr_t EthTcpProcessTask_attributes = {
 //没有独立的 TX 任务:TX 作为 phase 由 lora_chip_process -> lora_rt_step -> lora_tx_step 调度。
 /* 属性按类型共用(同类型两实例同栈/同优先级);句柄按芯片实例区分,
  * 供 ISR 按 GPIO 分派通知 + LoraManager 的 inst->task 绑定使用。 */
-osThreadId_t Llcc68RxTaskHandle;    /* LLCC68 接收任务实例(取数据) */
-osThreadId_t Sx1262RxTaskHandle;    /* SX1262 接收任务实例(取数据) */
-osThreadId_t Llcc68ChipTaskHandle;  /* LLCC68 芯片业务任务实例(RX/扫描 + TX 发送) */
-osThreadId_t Sx1262ChipTaskHandle;  /* SX1262 芯片业务任务实例(RX/扫描 + TX 发送) */
+osThreadId_t Llcc68RxTaskHandle;    /* LR1121 接收任务实例(取数据) */
+osThreadId_t Sx1262RxTaskHandle;    /* SX1262_0 接收任务实例(取数据) */
+osThreadId_t Sx1RxTaskHandle;       /* SX1262_1 接收任务实例(取数据) */
+osThreadId_t Sx2RxTaskHandle;       /* SX1262_2 接收任务实例(取数据) */
+osThreadId_t Llcc68ChipTaskHandle;  /* LR1121 芯片业务任务实例(RX/扫描 + TX 发送) */
+osThreadId_t Sx1262ChipTaskHandle;  /* SX1262_0 芯片业务任务实例(RX/扫描 + TX 发送) */
+osThreadId_t Sx1ChipTaskHandle;     /* SX1262_1 芯片业务任务实例 */
+osThreadId_t Sx2ChipTaskHandle;     /* SX1262_2 芯片业务任务实例 */
 const osThreadAttr_t LoraRxTask_attributes = {
     .name = "LoraRxTask",
     .stack_size = 1024 * 4,
@@ -259,15 +263,23 @@ static void LoraCreateTask(osThreadId_t *handle, void (*entry)(void *), void *ar
 
 void CreateIrqTask(void *argument) {
     /* 芯片业务任务先创建:LoraInit 会把它写进各芯片 inst->task,接收任务据此转发通知。
-     * 类型模板 LoraChipTask/LoraRxTask 各实例化两次,分别绑定两颗芯片。 */
+     * 类型模板 LoraChipTask/LoraRxTask 各实例化 4 次(3×SX1262 + 1×LR1121)。 */
     LoraCreateTask(&Llcc68ChipTaskHandle, LoraChipTask, (void *)lora_get_llcc68(),
-                   &LoraChipTask_attributes, "LLCC68 CHIP");
+                   &LoraChipTask_attributes, "LR1121 CHIP");
     LoraCreateTask(&Sx1262ChipTaskHandle, LoraChipTask, (void *)lora_get_sx1262(),
-                   &LoraChipTask_attributes, "SX1262 CHIP");
+                   &LoraChipTask_attributes, "SX1262_0 CHIP");
+    LoraCreateTask(&Sx1ChipTaskHandle, LoraChipTask, (void *)lora_get_sx1262_1(),
+                   &LoraChipTask_attributes, "SX1262_1 CHIP");
+    LoraCreateTask(&Sx2ChipTaskHandle, LoraChipTask, (void *)lora_get_sx1262_2(),
+                   &LoraChipTask_attributes, "SX1262_2 CHIP");
     LoraCreateTask(&Llcc68RxTaskHandle, LoraRxTask, (void *)lora_get_llcc68(),
-                   &LoraRxTask_attributes, "LLCC68 RX");
+                   &LoraRxTask_attributes, "LR1121 RX");
     LoraCreateTask(&Sx1262RxTaskHandle, LoraRxTask, (void *)lora_get_sx1262(),
-                   &LoraRxTask_attributes, "SX1262 RX");
+                   &LoraRxTask_attributes, "SX1262_0 RX");
+    LoraCreateTask(&Sx1RxTaskHandle, LoraRxTask, (void *)lora_get_sx1262_1(),
+                   &LoraRxTask_attributes, "SX1262_1 RX");
+    LoraCreateTask(&Sx2RxTaskHandle, LoraRxTask, (void *)lora_get_sx1262_2(),
+                   &LoraRxTask_attributes, "SX1262_2 RX");
 
     vTaskDelete(NULL);
 }

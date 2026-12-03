@@ -62,6 +62,23 @@ static uint8_t lora_lr1121_bind(LoraInstance *inst)
 }
 
 
+/* 三颗 SX1262 共用一份 LibDriver 驱动,但 interface 必须各自独立
+ * (LibDriver 的 interface 回调不带 handle,只能靠静态实例区分芯片)。
+ * PFX = sx1262_interface / sx1262_1_interface / sx1262_2_interface。 */
+#define LORA_SX1262_LINK_ALL(h, PFX)                                    \
+    DRIVER_SX1262_LINK_INIT((h), sx1262_handle_t);                      \
+    DRIVER_SX1262_LINK_SPI_INIT((h), PFX##_spi_init);                   \
+    DRIVER_SX1262_LINK_SPI_DEINIT((h), PFX##_spi_deinit);               \
+    DRIVER_SX1262_LINK_SPI_WRITE_READ((h), PFX##_spi_write_read);       \
+    DRIVER_SX1262_LINK_RESET_GPIO_INIT((h), PFX##_reset_gpio_init);     \
+    DRIVER_SX1262_LINK_RESET_GPIO_DEINIT((h), PFX##_reset_gpio_deinit); \
+    DRIVER_SX1262_LINK_RESET_GPIO_WRITE((h), PFX##_reset_gpio_write);   \
+    DRIVER_SX1262_LINK_BUSY_GPIO_INIT((h), PFX##_busy_gpio_init);       \
+    DRIVER_SX1262_LINK_BUSY_GPIO_DEINIT((h), PFX##_busy_gpio_deinit);   \
+    DRIVER_SX1262_LINK_BUSY_GPIO_READ((h), PFX##_busy_gpio_read);       \
+    DRIVER_SX1262_LINK_DELAY_MS((h), PFX##_delay_ms);                   \
+    DRIVER_SX1262_LINK_DEBUG_PRINT((h), PFX##_debug_print)
+
 uint8_t lora_driver_bind(LoraInstance *inst, void *handle) {
     /* LR1121 走官方 lr11xx 驱动,没有 LibDriver 的 handle/LINK 宏,单独一条路径 */
     if (inst->chip == LORA_CHIP_LR1121) {
@@ -84,19 +101,16 @@ uint8_t lora_driver_bind(LoraInstance *inst, void *handle) {
     switch (inst->chip) {
         case LORA_CHIP_SX1262: {
             sx1262_handle_t *h = (sx1262_handle_t *)handle;
+
+            /* interface 内部按 inst->id 归档到对应槽位(各自静态实例/互斥锁) */
             sx1262_interface_set_instance(inst);
-            DRIVER_SX1262_LINK_INIT(h, sx1262_handle_t);
-            DRIVER_SX1262_LINK_SPI_INIT(h, sx1262_interface_spi_init);
-            DRIVER_SX1262_LINK_SPI_DEINIT(h, sx1262_interface_spi_deinit);
-            DRIVER_SX1262_LINK_SPI_WRITE_READ(h, sx1262_interface_spi_write_read);
-            DRIVER_SX1262_LINK_RESET_GPIO_INIT(h, sx1262_interface_reset_gpio_init);
-            DRIVER_SX1262_LINK_RESET_GPIO_DEINIT(h, sx1262_interface_reset_gpio_deinit);
-            DRIVER_SX1262_LINK_RESET_GPIO_WRITE(h, sx1262_interface_reset_gpio_write);
-            DRIVER_SX1262_LINK_BUSY_GPIO_INIT(h, sx1262_interface_busy_gpio_init);
-            DRIVER_SX1262_LINK_BUSY_GPIO_DEINIT(h, sx1262_interface_busy_gpio_deinit);
-            DRIVER_SX1262_LINK_BUSY_GPIO_READ(h, sx1262_interface_busy_gpio_read);
-            DRIVER_SX1262_LINK_DELAY_MS(h, sx1262_interface_delay_ms);
-            DRIVER_SX1262_LINK_DEBUG_PRINT(h, sx1262_interface_debug_print);
+            if (inst->id == 2) {
+                LORA_SX1262_LINK_ALL(h, sx1262_1_interface);
+            } else if (inst->id == 3) {
+                LORA_SX1262_LINK_ALL(h, sx1262_2_interface);
+            } else {
+                LORA_SX1262_LINK_ALL(h, sx1262_interface);
+            }
             DRIVER_SX1262_LINK_RECEIVE_CALLBACK(h,inst->callBack);
             inst->context = h;
             inst->rx_buf = h->receive_buf;
@@ -134,6 +148,13 @@ uint8_t lora_driver_bind(LoraInstance *inst, void *handle) {
     return 0;
 }
 
+/* SX1262 时钟源:板上模块用 DIO3 供电的 32MHz TCXO(NT2016SA,原理图 PAGE06)。
+ * 不使能 DIO3 的话芯片停在内部 RC:SPI 读写正常,但 CAD/RX/TX 永远不产生
+ * 事件(DIO1 不来),现象就是"命令都发成功、之后一片空白"。
+ * 电压按 TCXO 额定值,先 1.8V;若仍不起振,依次试 3.0V / 3.3V。 */
+#define LORA_SX1262_TCXO_VOLTAGE   SX1262_TCXO_VOLTAGE_1P8V
+#define LORA_SX1262_TCXO_DELAY     640   /* 单位 15.625us:640 ≈ 10ms 起振等待 */
+
 /* 一次性 LoRa 模式配置：init 只做复位自检，这里补齐运行前必须烧写的寄存器。
  * 关键：packet type 必须切 LoRa、DIO1 中断掩码必须打开，否则 cad_done / tx_done 永不置位。 */
 uint8_t lora_radio_config(LoraInstance *inst) {
@@ -141,6 +162,9 @@ uint8_t lora_radio_config(LoraInstance *inst) {
         case LORA_CHIP_SX1262: {
             sx1262_handle_t *h = (sx1262_handle_t *)inst->context;
 
+            uint8_t tcxo_rc = sx1262_set_dio3_as_tcxo_ctrl(h, LORA_SX1262_TCXO_VOLTAGE,
+                                                           LORA_SX1262_TCXO_DELAY);
+            (void)tcxo_rc;                 /* 0=成功;失败时后面 CAD 会停在 STBY,便于现场判断 */
             sx1262_set_standby(h, SX1262_CLOCK_SOURCE_XTAL_32MHZ);
             sx1262_set_stop_timer_on_preamble(h, SX1262_BOOL_FALSE);
             sx1262_set_regulator_mode(h, SX1262_REGULATOR_MODE_DC_DC_LDO);  /* 与已验证配置一致:DC-DC + LDO */
@@ -315,6 +339,35 @@ void lora_load_scan_item(LoraInstance *inst, const lora_scan_item_t *item) {
     inst->cad.symbol_num = item->cad_sym;
     inst->rf.freq_hz = item->freq_hz;
 }
+/* 按实例切 SX1262 天线开关:SW1=RX 通路,SW2=TX 通路。
+ * SX_RX/SX_TX 宏只对应 SX1262_0,SX1/SX2 各有自己的引脚对。 */
+static void lora_sx_set_ant(LoraInstance *inst, int is_tx) {
+    GPIO_TypeDef *sw1_port, *sw2_port;
+    uint16_t sw1_pin, sw2_pin;
+
+    switch (inst->id) {
+        case 2:
+            sw1_port = SX1_SW1_GPIO_Port; sw1_pin = SX1_SW1_Pin;
+            sw2_port = SX1_SW2_GPIO_Port; sw2_pin = SX1_SW2_Pin;
+            break;
+        case 3:
+            sw1_port = SX2_SW1_GPIO_Port; sw1_pin = SX2_SW1_Pin;
+            sw2_port = SX2_SW2_GPIO_Port; sw2_pin = SX2_SW2_Pin;
+            break;
+        default:
+            sw1_port = SX_RX_GPIO_Port;   sw1_pin = SX_RX_Pin;
+            sw2_port = SX_TX_GPIO_Port;   sw2_pin = SX_TX_Pin;
+            break;
+    }
+    if (is_tx) {
+        HAL_GPIO_WritePin(sw2_port, sw2_pin, GPIO_PIN_SET);
+        HAL_GPIO_WritePin(sw1_port, sw1_pin, GPIO_PIN_RESET);
+    } else {
+        HAL_GPIO_WritePin(sw1_port, sw1_pin, GPIO_PIN_SET);
+        HAL_GPIO_WritePin(sw2_port, sw2_pin, GPIO_PIN_RESET);
+    }
+}
+
 uint8_t lora_start_cad(LoraInstance *inst) {
     lora_iq_t iq_saved = inst->pkt.iq;            /* 保存原始 IQ，CAD 结束后恢复 */
     inst->pkt.iq = LORA_IQ_NORMAL;                /* CAD 只认非翻转信号，参考 lora_common.c L460-466 */
@@ -332,8 +385,7 @@ uint8_t lora_start_cad(LoraInstance *inst) {
     switch (inst->chip) {
         case LORA_CHIP_SX1262: {
             sx1262_handle_t *h = (sx1262_handle_t *)inst->context;
-            HAL_GPIO_WritePin(SX_RX_GPIO_Port, SX_RX_Pin, GPIO_PIN_SET);
-            HAL_GPIO_WritePin(SX_TX_GPIO_Port, SX_TX_Pin, GPIO_PIN_RESET);
+            lora_sx_set_ant(inst, 0);                 /* 选 RX 通路 */
             sx1262_clear_irq_status(h, LORA_IRQ_ALL);
             h->cad_done = 0;
             h->cad_detected = 0;
@@ -376,8 +428,7 @@ uint8_t lora_start_rx(LoraInstance *inst) {
     switch (inst->chip) {
         case LORA_CHIP_SX1262: {
             sx1262_handle_t *h = (sx1262_handle_t *)inst->context;
-            HAL_GPIO_WritePin(SX_RX_GPIO_Port, SX_RX_Pin, GPIO_PIN_SET);
-            HAL_GPIO_WritePin(SX_TX_GPIO_Port, SX_TX_Pin, GPIO_PIN_RESET);
+            lora_sx_set_ant(inst, 0);
             h->timeout = 0;
             h->crc_error = 0;
             if (sx1262_continuous_receive(h) !=0) {
@@ -416,8 +467,7 @@ uint8_t lora_send(LoraInstance *inst, const uint8_t *buf, uint16_t len) {
     switch (inst->chip) {
         case LORA_CHIP_SX1262: {
             sx1262_handle_t *h = (sx1262_handle_t *)inst->context;
-            HAL_GPIO_WritePin(SX_TX_GPIO_Port, SX_TX_Pin, GPIO_PIN_SET);
-            HAL_GPIO_WritePin(SX_RX_GPIO_Port, SX_RX_Pin, GPIO_PIN_RESET);
+            lora_sx_set_ant(inst, 1);
             h->tx_done = 0;
             if (sx1262_write_buffer(h, 0, (uint8_t *)buf, len) != 0) {
                 return 1;
