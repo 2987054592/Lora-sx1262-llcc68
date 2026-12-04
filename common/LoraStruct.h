@@ -21,6 +21,13 @@ typedef enum {
     LORA_CHIP_LLCC68        /**< Semtech LLCC68  */
 } lora_chip_t;
 
+/* ============================ 芯片固定参数(不随扫描表变化) ============================
+ * 从 LoraManager.c 上移,意义与值不变(0x1424/8/24/10 保持 dev 原值)。 */
+#define LORA_SYNC_WORD           0x1424   /**< LoRa 公共同步字(16bit 寄存器编码) */
+#define LORA_PREAMBLE_SYMBOLS    8        /**< 前导码 8 个符号 */
+#define LORA_CAD_DET_PEAK        24       /**< CAD 检出峰值 */
+#define LORA_CAD_DET_MIN         10       /**< CAD 最小检出值 */
+
 /* ============================ 中性枚举（与具体库解耦） ============================ */
 /* SF 取值范围按芯片/带宽受限:
  *   SX1262/SX1268 : SF5..SF12(各带宽)
@@ -384,11 +391,13 @@ struct _ap_lora_runtime {
     uint16_t tx_interval_ms;                   /* 发送间隔(0=用默认 200ms) */
     uint32_t tx_total;                         /* 本芯片累计已发总包数 */
     uint32_t tx_sent_ms;                       /* 上一包 SetTx 的时刻(用于 TX 超时判别) */
+    uint32_t last_fire_ms;                     /**< 最近一次下发 CAD/RX 的时刻(软超时窗口起点) */
 };
 
 /* ============================ 芯片实例 ============================ */
 struct _LoraInstance {
     lora_chip_t chip;           /**< 芯片类型 */
+    uint8_t     id;             /**< 逻辑芯片号(上位机 cmd.chip):SX1262=1, LLCC68=5;其余槽位保留给 huang 的 4 芯片体系 */
     LoraHw      hw;             /**< 硬件引脚 */
 
     LoraModParams mod;          /**< 调制参数 */
@@ -400,6 +409,7 @@ struct _LoraInstance {
     volatile uint8_t    ready;    /**< 1=芯片初始化完成;IRQ 任务据此丢弃复位/上电毛刺中断 */
     ap_lora_runtime_t  *rt;       /**< 专属运行时（1:1） */
     TaskHandle_t        task;     /**< 本实例的芯片专属业务任务(RX/扫描 + TX 发送),不是中断标记任务 */
+    TaskHandle_t        rx_task;  /**< 本实例的接收任务(DIO1 读数据),ISR 按此通知 */
 
     void (*callBack)(uint16_t type, uint8_t *buf, uint16_t len);   /* 驱动 IRQ 事件回调 */
 };

@@ -15,6 +15,14 @@
 #include "driver_sx1262_interface.h"
 
 uint8_t lora_driver_bind(LoraInstance *inst, void *handle) {
+    /* 硬件描述必须由上层(LoraManager)填好:interface 层直接按 inst->hw 操作,
+     * 缺字段会在 SPI/GPIO 回调里空指针解引用,这里提前挡住。 */
+    if (inst == NULL || inst->hw.spi == NULL || inst->hw.cs.Gpio == NULL ||
+        inst->hw.reset.Gpio == NULL || inst->hw.busy.Gpio == NULL ||
+        inst->hw.dio1.Gpio == NULL) {
+        return 1;
+    }
+
     /* 先做厂商规格的长复位(50ms 低 / 20ms 高),避免芯片停在 BUSY 卡死态。
      * 复位脚统一走 inst->hw.reset(由 LoraManager 在 bind 前填充);
      * 若未填充(防御)退回按 chip 选宏。 */
@@ -203,6 +211,31 @@ void lora_load_scan_item(LoraInstance *inst, const lora_scan_item_t *item) {
     inst->cad.symbol_num = item->cad_sym;
     inst->rf.freq_hz = item->freq_hz;
 }
+
+/* 天线开关:按芯片类型选 RX/TX 引脚对(dev 两芯片各一组,不再散落在各动作里)。
+ * SW1=RX 通路,SW2=TX 通路:发射拉高 TX、拉低 RX;接收反之。
+ * 按 chip 而非 id 选择:id 是上位机逻辑号(1=SX/5=LC),与硬件连线无关。 */
+static void lora_sx_set_ant(LoraInstance *inst, int is_tx) {
+    GPIO_TypeDef *sw1_port, *sw2_port;
+    uint16_t      sw1_pin, sw2_pin;
+
+    if (inst->chip == LORA_CHIP_SX1262) {
+        sw1_port = SX_RX_GPIO_Port;  sw1_pin = SX_RX_Pin;
+        sw2_port = SX_TX_GPIO_Port;  sw2_pin = SX_TX_Pin;
+    } else {
+        sw1_port = LC68_RX_GPIO_Port;  sw1_pin = LC68_RX_Pin;
+        sw2_port = LC68_TX_GPIO_Port;  sw2_pin = LC68_TX_Pin;
+    }
+
+    if (is_tx) {
+        HAL_GPIO_WritePin(sw2_port, sw2_pin, GPIO_PIN_SET);
+        HAL_GPIO_WritePin(sw1_port, sw1_pin, GPIO_PIN_RESET);
+    } else {
+        HAL_GPIO_WritePin(sw1_port, sw1_pin, GPIO_PIN_SET);
+        HAL_GPIO_WritePin(sw2_port, sw2_pin, GPIO_PIN_RESET);
+    }
+}
+
 uint8_t lora_start_cad(LoraInstance *inst) {
     lora_iq_t iq_saved = inst->pkt.iq;            /* 保存原始 IQ，CAD 结束后恢复 */
     inst->pkt.iq = LORA_IQ_NORMAL;                /* CAD 只认非翻转信号，参考 lora_common.c L460-466 */
@@ -220,8 +253,7 @@ uint8_t lora_start_cad(LoraInstance *inst) {
     switch (inst->chip) {
         case LORA_CHIP_SX1262: {
             sx1262_handle_t *h = (sx1262_handle_t *)inst->context;
-            HAL_GPIO_WritePin(SX_RX_GPIO_Port, SX_RX_Pin, GPIO_PIN_SET);
-            HAL_GPIO_WritePin(SX_TX_GPIO_Port, SX_TX_Pin, GPIO_PIN_RESET);
+            lora_sx_set_ant(inst, 0);                 /* 选 RX 通路 */
             sx1262_clear_irq_status(h, LORA_IRQ_ALL);
             h->cad_done = 0;
             h->cad_detected = 0;
@@ -232,8 +264,7 @@ uint8_t lora_start_cad(LoraInstance *inst) {
         }
         case LORA_CHIP_LLCC68: {
             llcc68_handle_t *hs = (llcc68_handle_t *)inst->context;
-            HAL_GPIO_WritePin(LC68_RX_GPIO_Port, LC68_RX_Pin, GPIO_PIN_SET);
-            HAL_GPIO_WritePin(LC68_TX_GPIO_Port, LC68_TX_Pin, GPIO_PIN_RESET);
+            lora_sx_set_ant(inst, 0);                 /* 选 RX 通路 */
             llcc68_clear_irq_status(hs, LORA_IRQ_ALL);
             hs->cad_done = 0;
             hs->cad_detected = 0;
@@ -255,8 +286,7 @@ uint8_t lora_start_rx(LoraInstance *inst) {
     switch (inst->chip) {
         case LORA_CHIP_SX1262: {
             sx1262_handle_t *h = (sx1262_handle_t *)inst->context;
-            HAL_GPIO_WritePin(SX_RX_GPIO_Port, SX_RX_Pin, GPIO_PIN_SET);
-            HAL_GPIO_WritePin(SX_TX_GPIO_Port, SX_TX_Pin, GPIO_PIN_RESET);
+            lora_sx_set_ant(inst, 0);                 /* 选 RX 通路 */
             h->timeout = 0;
             h->crc_error = 0;
             if (sx1262_continuous_receive(h) !=0) {
@@ -266,8 +296,7 @@ uint8_t lora_start_rx(LoraInstance *inst) {
         }
         case LORA_CHIP_LLCC68: {
             llcc68_handle_t *hs = (llcc68_handle_t *)inst->context;
-            HAL_GPIO_WritePin(LC68_RX_GPIO_Port, LC68_RX_Pin, GPIO_PIN_SET);
-            HAL_GPIO_WritePin(LC68_TX_GPIO_Port, LC68_TX_Pin, GPIO_PIN_RESET);
+            lora_sx_set_ant(inst, 0);                 /* 选 RX 通路 */
             hs->timeout = 0;
             hs->crc_error = 0;
             if (llcc68_continuous_receive(hs) !=0) {
@@ -288,8 +317,7 @@ uint8_t lora_send(LoraInstance *inst, const uint8_t *buf, uint16_t len) {
     switch (inst->chip) {
         case LORA_CHIP_SX1262: {
             sx1262_handle_t *h = (sx1262_handle_t *)inst->context;
-            HAL_GPIO_WritePin(SX_TX_GPIO_Port, SX_TX_Pin, GPIO_PIN_SET);
-            HAL_GPIO_WritePin(SX_RX_GPIO_Port, SX_RX_Pin, GPIO_PIN_RESET);
+            lora_sx_set_ant(inst, 1);                 /* 选 TX 通路 */
             h->tx_done = 0;
             if (sx1262_write_buffer(h, 0, (uint8_t *)buf, len) != 0) {
                 return 1;
@@ -301,8 +329,7 @@ uint8_t lora_send(LoraInstance *inst, const uint8_t *buf, uint16_t len) {
         }
         case LORA_CHIP_LLCC68: {
             llcc68_handle_t *hs = (llcc68_handle_t *)inst->context;
-            HAL_GPIO_WritePin(LC68_TX_GPIO_Port, LC68_TX_Pin, GPIO_PIN_SET);
-            HAL_GPIO_WritePin(LC68_RX_GPIO_Port, LC68_RX_Pin, GPIO_PIN_RESET);
+            lora_sx_set_ant(inst, 1);                 /* 选 TX 通路 */
             hs->tx_done = 0;
             if (llcc68_write_buffer(hs, 0, (uint8_t *)buf, len) != 0) {
                 return 1;
@@ -319,6 +346,10 @@ uint8_t lora_send(LoraInstance *inst, const uint8_t *buf, uint16_t len) {
 }
 
 uint8_t lora_irq_handler(LoraInstance *inst) {
+    /* 结果缓冲挂在 runtime;未初始化时驱动回调会写空指针,提前挡住。 */
+    if (inst == NULL || inst->rt == NULL) {
+        return 1;
+    }
     switch (inst->chip) {
         case LORA_CHIP_SX1262: {
             sx1262_handle_t *h = (sx1262_handle_t *)inst->context;

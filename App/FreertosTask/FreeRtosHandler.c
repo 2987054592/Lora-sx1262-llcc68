@@ -171,7 +171,6 @@ void CreateInitAllTask() {
 
 void WatchDogTask(void *argument) {
     for(;;) {
-        HAL_GPIO_TogglePin(LED_GPIO_Port, LED_Pin);
         HAL_IWDG_Refresh(&hiwdg);
         vTaskDelay(500);
     }
