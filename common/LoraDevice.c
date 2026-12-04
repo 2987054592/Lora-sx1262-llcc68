@@ -46,7 +46,6 @@ uint8_t lora_driver_bind(LoraInstance *inst, void *handle) {
             DRIVER_SX1262_LINK_DEBUG_PRINT(h, sx1262_interface_debug_print);
             DRIVER_SX1262_LINK_RECEIVE_CALLBACK(h,inst->callBack);
             inst->context = h;
-            inst->rx_buf = h->receive_buf;
             if (sx1262_init(h) != 0) {
                 return 2;   /* init 失败（如回调未挂 / SPI 链路不通） */
             }
@@ -69,7 +68,6 @@ uint8_t lora_driver_bind(LoraInstance *inst, void *handle) {
             DRIVER_LLCC68_LINK_DEBUG_PRINT(h, llcc68_interface_debug_print);
             DRIVER_LLCC68_LINK_RECEIVE_CALLBACK(h,inst->callBack);
             inst->context = h;
-            inst->rx_buf = h->receive_buf;
             if (llcc68_init(h) != 0) {
                 return 2;   /* init 失败 */
             }

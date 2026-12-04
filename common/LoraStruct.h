@@ -357,6 +357,12 @@ struct _ap_lora_runtime {
     lora_phase_t phase;         /**< 业务阶段 */
     uint8_t      running;
 
+    /* --- RX 接收成果(回调/IRQ 任务写入,业务任务读取)——运行态,随 runtime 走 --- */
+    uint16_t rx_len;                           /**< 本次接收长度 */
+    uint8_t  rx_active_buf[LORA_TX_PAYLOAD_MAX]; /**< 成果缓冲:回调写入,业务任务读取 */
+    uint8_t  rx_valid;                         /**< 收到合法包标志 */
+    uint16_t irq_status;                       /**< 本次 DIO1 中断触发的事件位(回调累计,动作层消费) */
+
     const lora_scan_item_t *scan_table;    /**< 【兼容字段】静态扫描表(未用,动态配置后恒为 NULL) */
     lora_scan_config_t      dyn_cfg;       /**< 动态扫描配置(上位机下发,状态机唯一数据源) */
     lora_scan_result_t     *scan_result;   /**< 扫描结果表(按 LORA_DYN_MAX_ITEMS 预留) */
@@ -394,13 +400,7 @@ struct _LoraInstance {
     volatile uint8_t    ready;    /**< 1=芯片初始化完成;IRQ 任务据此丢弃复位/上电毛刺中断 */
     ap_lora_runtime_t  *rt;       /**< 专属运行时（1:1） */
     TaskHandle_t        task;     /**< 本实例的芯片专属业务任务(RX/扫描 + TX 发送),不是中断标记任务 */
-    SemaphoreHandle_t   irq_sem;  /**< DIO1 信号量 */
 
-    uint8_t  *rx_buf;             /**< 接收缓冲(bind 时指向驱动接收区) */
-    uint16_t rx_len;
-    uint8_t  rx_active_buf[32];   /**< 实例内成果缓冲:回调写入,业务任务读取(替代全局 g_rx_buf) */
-    uint8_t  rx_valid;            /**< 收到合法包标志(替代全局 g_rx_valid) */
-    uint16_t irq_status;          /**< 本次 DIO1 中断触发的事件位(回调累计,动作层消费) */
     void (*callBack)(uint16_t type, uint8_t *buf, uint16_t len);   /* 驱动 IRQ 事件回调 */
 };
 typedef struct {

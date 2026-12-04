@@ -105,16 +105,20 @@ static uint8_t lora_sf_max_for(lora_chip_t chip, lora_bw_t bw) {
  * 所以拆成"通用实例回调 + 每颗芯片一个包装",包装里转发到对应实例。
  * 数据存在实例自己的 rx_active_buf,不再有全局接收缓冲。 */
 static void lora_inst_rx_callback(LoraInstance *inst, uint16_t type, uint8_t *buf, uint16_t len) {
-    inst->irq_status |= type;                      /* 关键:不丢弃非 RX_DONE,照单全收累计为位图 */
+    ap_lora_runtime_t *rt = inst->rt;
+    if (rt == NULL) {
+        return;
+    }
+    rt->irq_status |= type;                      /* 关键:不丢弃非 RX_DONE,照单全收累计为位图 */
     if (type != LORA_IRQ_RX_DONE || buf == NULL || len == 0) {
         return;                                    /* 非 RX_DONE 不落数据,只记录事件位 */
     }
-    if (len > (uint16_t)sizeof(inst->rx_active_buf)) {
-        len = (uint16_t)sizeof(inst->rx_active_buf);
+    if (len > (uint16_t)sizeof(rt->rx_active_buf)) {
+        len = (uint16_t)sizeof(rt->rx_active_buf);
     }
-    memcpy(inst->rx_active_buf, buf, len);
-    inst->rx_len   = len;
-    inst->rx_valid = 1;                            /* 收到 RX_DONE 且带负载即视为有效帧 */
+    memcpy(rt->rx_active_buf, buf, len);
+    rt->rx_len   = len;
+    rt->rx_valid = 1;                            /* 收到 RX_DONE 且带负载即视为有效帧 */
 }
 
 /* 两个芯片专属的回调包装:驱动把我们没法带参数的回调转发到正确实例 */
@@ -296,13 +300,14 @@ uint8_t LoraInit(void) {
  * 通知规则:无条件通知本芯片业务任务,动作决策(重挂/推进/停在 STANDBY)
  * 全部由业务任务按 irq_status 决定(纯分层)。 */
 void lora_rx_receive(LoraInstance *inst) {
-    if (inst == NULL) {
+    if (inst == NULL || inst->rt == NULL) {
         return;
     }
+    ap_lora_runtime_t *rt = inst->rt;
     /* 清上一次的结果,避免这次没有 RX_DONE 时误用旧值 */
-    inst->rx_len     = 0;
-    inst->rx_valid   = 0;
-    inst->irq_status = 0;
+    rt->rx_len     = 0;
+    rt->rx_valid   = 0;
+    rt->irq_status = 0;
 
     lora_set_idle(inst);          /* STANDBY_RC:静止状态下读 FIFO */
     lora_irq_handler(inst);       /* 驱动读状态并逐事件回调;RX_DONE 时数据已拷入 rx_active_buf */
@@ -597,7 +602,7 @@ static void lora_rt_step(LoraInstance *inst) {
     const char *pname = lora_phase_str(rt->phase);
 
     /* 软超时兜底:业务任务超时空转时 irq_status==0(没有新事件) */
-    if (inst->irq_status == 0) {
+    if (rt->irq_status == 0) {
         if (rt->radio == LORA_RADIO_RX) {
             /* 命中后 RX 确认窗一直没收到帧:算本轮探测结束,推进。
              * 软超时(irq_status==0)也要上报,否则 UI 会漏掉"CAD 过但没解出"的记录。 */
@@ -649,7 +654,7 @@ static void lora_rt_step(LoraInstance *inst) {
         const lora_scan_item_t it = (rt->phase == LORA_PHASE_SCAN)
                                       ? lora_dyn_at(rt, cur_idx) : rt->tgt_item;
         res->tried = 1;
-        if (inst->irq_status & LORA_IRQ_CAD_DETECTED) {
+        if (rt->irq_status & LORA_IRQ_CAD_DETECTED) {
             res->found = 1;
             res->last_seen_ms = HAL_GetTick();
             /* 注意:命中次数统一在 RX_DONE 里加(CAD 只筛信道,不算命中)。 */
@@ -680,15 +685,15 @@ static void lora_rt_step(LoraInstance *inst) {
         }
     } else if (rt->radio == LORA_RADIO_RX) {
         /* --- RX 确认窗收尾(RX_DONE 或 CRC_ERR/TIMEOUT) --- */
-        if (inst->irq_status & LORA_IRQ_RX_DONE) {
+        if (rt->irq_status & LORA_IRQ_RX_DONE) {
             res->frame_cnt++;                 /* 该频点收到的帧数 */
             rt->round_hits++;                 /* 真正的命中次数:RX 成功 +1(快照 hits 数据源) */
             res->rssi = lora_get_rssi(inst);
             res->snr  = lora_get_snr(inst);
             res->last_seen_ms = HAL_GetTick();
             printf("[%s] idx=%u RX frame len=%u data=%.*s\r\n",
-                   pname, (unsigned)cur_idx, (unsigned)inst->rx_len,
-                   (inst->rx_len < 16 ? inst->rx_len : 16), (const char *)inst->rx_active_buf);
+                   pname, (unsigned)cur_idx, (unsigned)rt->rx_len,
+                   (rt->rx_len < 16 ? rt->rx_len : 16), (const char *)rt->rx_active_buf);
             /* 确认到帧:以实测 RSSI/SNR 上报(最终可信值) */
             lora_report_hit(inst, (uint8_t)rt->phase, cur_idx, res->rssi, res->snr, 1);
         } else {
@@ -702,7 +707,7 @@ static void lora_rt_step(LoraInstance *inst) {
     }
 
     /* 消费即清零:防止下次软超时空转时残留事件被重复消费 */
-    inst->irq_status = 0;
+    rt->irq_status = 0;
 }
 
 /* 模式自然结束收尾:上报一次汇总快照后彻底停止(上位机逐命令驱动,不会自动续接)。 */
@@ -838,7 +843,7 @@ static void lora_host_preempt_current(LoraInstance *inst) {
     rt->radio   = LORA_RADIO_IDLE;
     rt->phase   = LORA_PHASE_IDLE;
     lora_set_idle(inst);               /* 中断芯片上挂起的 CAD/RX/TX */
-    inst->irq_status = 0;              /* 清残留事件,防 IDLE 长听分支误消费 */
+    rt->irq_status = 0;                /* 清残留事件,防 IDLE 长听分支误消费 */
     ulTaskNotifyValueClear(inst->chip == LORA_CHIP_SX1262
                             ? Sx1262RxTaskHandle : Llcc68RxTaskHandle,
                             0xFFFFFFFF);
@@ -1117,25 +1122,26 @@ void lora_host_stop(LoraInstance *inst, lora_ap_stat_t *st) {
  * 自行发起 CAD/RX 命令);停表(IDLE)长听时按事件位决定重挂接收 or 停 STANDBY。
  * TX 由本芯片 LoraChipTask 的 lora_tx_step 处理,不在本函数内做发送。 */
 void lora_chip_process(LoraInstance *inst) {
-    if (inst == NULL) {
+    if (inst == NULL || inst->rt == NULL) {
         return;
     }
+    ap_lora_runtime_t *rt = inst->rt;
     /* 运行阶段分流:SCAN/MONITOR/GUARD/TX 任一 running 时,所有来自 IRQ 的
      * 通知统一交给状态机 lora_rt_step,由它按 phase 推进一步
      * (TX 也在状态机里,不再由任务直接跑循环)。 */
-    if (inst->rt != NULL && inst->rt->running) {
+    if (rt->running) {
         lora_rt_step(inst);
         return;
     }
 
     /* 停表(IDLE)长听:按事件位决定动作。
      * 芯片被 IRQ 任务读完已停在 STANDBY,继续听必须重发 SET_RX。 */
-    if (inst->irq_status & (LORA_IRQ_RX_DONE | LORA_IRQ_CRC_ERR | LORA_IRQ_TIMEOUT)) {
-        if (inst->rx_valid) {
-            printf("RX OK len=%u data=%.*s\r\n", (unsigned)inst->rx_len,
-                   (inst->rx_len < 16 ? inst->rx_len : 16), (const char *)inst->rx_active_buf);
+    if (rt->irq_status & (LORA_IRQ_RX_DONE | LORA_IRQ_CRC_ERR | LORA_IRQ_TIMEOUT)) {
+        if (rt->rx_valid) {
+            printf("RX OK len=%u data=%.*s\r\n", (unsigned)rt->rx_len,
+                   (rt->rx_len < 16 ? rt->rx_len : 16), (const char *)rt->rx_active_buf);
         } else {
-            printf("RX bad len=%u\r\n", (unsigned)inst->rx_len);
+            printf("RX bad len=%u\r\n", (unsigned)rt->rx_len);
         }
         lora_start_rx(inst);      /* 重挂:重新进入连续接收继续听 */
     }
@@ -1173,8 +1179,8 @@ static void lora_tx_step(LoraInstance *inst) {
     }
 
     if (rt->radio == LORA_RADIO_TX) {
-        if (inst->irq_status & LORA_IRQ_TX_DONE) {
-            inst->irq_status = 0;
+        if (rt->irq_status & LORA_IRQ_TX_DONE) {
+            rt->irq_status = 0;
             rt->radio = LORA_RADIO_IDLE;      /* 本包完成,等 interval 后发下一包 */
             return;
         }
@@ -1184,7 +1190,7 @@ static void lora_tx_step(LoraInstance *inst) {
         }
         /* 真超时:不再做硬件复位(阻塞复位流程会加重卡死),直接停 TX 上报失败 */
         printf("TX timeout -> stop TX (tx=%u irq=0x%04X)\r\n",
-               (unsigned)rt->tx_total, (unsigned)inst->irq_status);
+               (unsigned)rt->tx_total, (unsigned)rt->irq_status);
         lora_host_preempt_current(inst);      /* running=0 / phase=IDLE / STANDBY */
         {
             lora_ap_tx_stat_t st;
@@ -1194,17 +1200,17 @@ static void lora_tx_step(LoraInstance *inst) {
             st.tick_ms  = HAL_GetTick();
             EthTcpSendPacket(AP_PACKET_TX_STOP_RSP, (const uint8_t *)&st, sizeof(st));
         }
-        inst->irq_status = 0;
+        rt->irq_status = 0;
         return;
     }
 
     /* radio=IDLE:必须是"到点"才发。DIO1 残留边沿、IRQ 任务重复通知等
      * 多余唤醒不能提前发下一包,否则 interval 失效、PA 变成连续满占空比发射。 */
     if ((HAL_GetTick() - rt->tx_sent_ms) < (uint32_t)rt->tx_interval_ms) {
-        inst->irq_status = 0;                 /* 残留事件照清,等节拍到点再发 */
+        rt->irq_status = 0;                 /* 残留事件照清,等节拍到点再发 */
         return;
     }
-    inst->irq_status = 0;                     /* 清掉上一轮残留事件 */
+    rt->irq_status = 0;                     /* 清掉上一轮残留事件 */
     lora_tx_send_one(inst);
     rt->tx_sent_ms = HAL_GetTick();
     rt->radio = LORA_RADIO_TX;
