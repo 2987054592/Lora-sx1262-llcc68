@@ -57,7 +57,6 @@ static uint8_t lora_lr1121_bind(LoraInstance *inst)
     if (lr11xx_system_clear_irq_status(NULL, LR11XX_SYSTEM_IRQ_ALL_MASK) != LR11XX_STATUS_OK) { return 1; }
 
     inst->context = NULL;      /* LR11xx 无句柄,interface 用静态实例 */
-    inst->rx_buf  = NULL;      /* 接收数据由本文件直接写入 rx_active_buf */
     return 0;
 }
 
@@ -113,7 +112,6 @@ uint8_t lora_driver_bind(LoraInstance *inst, void *handle) {
             }
             DRIVER_SX1262_LINK_RECEIVE_CALLBACK(h,inst->callBack);
             inst->context = h;
-            inst->rx_buf = h->receive_buf;
             if (sx1262_init(h) != 0) {
                 return 2;   /* init 失败（如回调未挂 / SPI 链路不通） */
             }
@@ -136,7 +134,6 @@ uint8_t lora_driver_bind(LoraInstance *inst, void *handle) {
             DRIVER_LLCC68_LINK_DEBUG_PRINT(h, llcc68_interface_debug_print);
             DRIVER_LLCC68_LINK_RECEIVE_CALLBACK(h,inst->callBack);
             inst->context = h;
-            inst->rx_buf = h->receive_buf;
             if (llcc68_init(h) != 0) {
                 return 2;   /* init 失败 */
             }
@@ -512,6 +509,7 @@ uint8_t lora_send(LoraInstance *inst, const uint8_t *buf, uint16_t len) {
 }
 
 uint8_t lora_irq_handler(LoraInstance *inst) {
+    ap_lora_runtime_t *rt = inst->rt;
     switch (inst->chip) {
         case LORA_CHIP_SX1262: {
             sx1262_handle_t *h = (sx1262_handle_t *)inst->context;
@@ -534,11 +532,14 @@ uint8_t lora_irq_handler(LoraInstance *inst) {
              * get_and_clear 只清标志,FIFO 数据保留,读完再交给业务层。 */
             lr11xx_system_irq_mask_t irq = 0;
 
+            if (rt == NULL) {
+                return 1;   /* LR11xx 无驱动回调,结果必须落在 runtime */
+            }
             if (lr11xx_system_get_and_clear_irq_status(NULL, &irq) != LR11XX_STATUS_OK) {
                 return 1;
             }
             irq &= LORA_LR1121_DIO1_MASK;
-            inst->irq_status |= lora_lr1121_irq_bits(irq);
+            rt->irq_status |= lora_lr1121_irq_bits(irq);
 
             if (irq & LR11XX_SYSTEM_IRQ_RX_DONE) {
                 lr11xx_radio_rx_buffer_status_t bs;
@@ -547,14 +548,14 @@ uint8_t lora_irq_handler(LoraInstance *inst) {
                     bs.pld_len_in_bytes > 0) {
                     uint16_t n = bs.pld_len_in_bytes;
 
-                    if (n > (uint16_t)sizeof(inst->rx_active_buf)) {
-                        n = (uint16_t)sizeof(inst->rx_active_buf);
+                    if (n > (uint16_t)sizeof(rt->rx_active_buf)) {
+                        n = (uint16_t)sizeof(rt->rx_active_buf);
                     }
-                    if (lr11xx_regmem_read_buffer8(NULL, inst->rx_active_buf,
+                    if (lr11xx_regmem_read_buffer8(NULL, rt->rx_active_buf,
                                                    bs.buffer_start_pointer,
                                                    (uint8_t)n) == LR11XX_STATUS_OK) {
-                        inst->rx_len   = n;
-                        inst->rx_valid = 1;
+                        rt->rx_len   = n;
+                        rt->rx_valid = 1;
                     }
                 }
             }
