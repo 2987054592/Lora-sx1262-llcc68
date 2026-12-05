@@ -348,7 +348,7 @@ void LoraInitTask(void *argument) {
     if (lora_init == 0) {
         printf("LORA INIT SUCCESS\r\n");
     } else {
-        printf("LORA INIT FAILED\r\n");
+        printf("LORA INIT FAILED code=%u\r\n", (unsigned)lora_init);
     }
     /* TX 已并进 lora_rt_step(phase==TX -> lora_tx_step),
      * 不再需要独立的 TX 信源任务 LoraTestTask。 */

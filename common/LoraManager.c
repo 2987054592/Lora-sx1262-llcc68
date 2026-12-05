@@ -179,6 +179,7 @@ static uint8_t lora_init_extra_sx(void) {
     lora_scan_result_t *const res[2]  = {s_sx1_scan_result, s_sx2_scan_result};
 
     s_sx1_inst.chip     = LORA_CHIP_SX1262;
+    lora_bind_ops(&s_sx1_inst);   /* 填 ops 表,必须在 bind 之前 */
     s_sx1_inst.id       = 2;
     s_sx1_inst.callBack = lora_sx1_rx_callback;
     s_sx1_inst.hw.spi   = &hspi3;
@@ -190,6 +191,7 @@ static uint8_t lora_init_extra_sx(void) {
     s_sx1_inst.rx_task  = (TaskHandle_t)Sx1RxTaskHandle;
 
     s_sx2_inst.chip     = LORA_CHIP_SX1262;
+    lora_bind_ops(&s_sx2_inst);   /* 填 ops 表,必须在 bind 之前 */
     s_sx2_inst.id       = 3;
     s_sx2_inst.callBack = lora_sx2_rx_callback;
     s_sx2_inst.hw.spi   = &hspi4;
@@ -255,6 +257,8 @@ uint8_t LoraInit(void) {
      * 该字段仅为接口兼容保留。 */
     s_sx1262_inst.chip     = LORA_CHIP_SX1262;
     s_llcc68_inst.chip     = LORA_CHIP_LR1121;   /* 硬件同位置:LLCC68 -> LR1121 */
+    lora_bind_ops(&s_sx1262_inst);   /* 填 ops 表,必须在 bind 之前 */
+    lora_bind_ops(&s_llcc68_inst);
     s_sx1262_inst.callBack = lora_sx1262_rx_callback;
     s_llcc68_inst.callBack = lora_llcc68_rx_callback;
 
@@ -740,12 +744,12 @@ static void lora_rt_step(LoraInstance *inst) {
                 uint8_t  st8 = 0xFF;
                 uint16_t fl  = 0xFFFF, de = 0xFFFF;
                 if (inst->chip == LORA_CHIP_LLCC68) {
-                    llcc68_get_status((llcc68_handle_t *)inst->context, &st8);
-                    llcc68_get_irq_status((llcc68_handle_t *)inst->context, &fl);
-                    llcc68_get_device_errors((llcc68_handle_t *)inst->context, &de);
+                    llcc68_get_status(&inst->ctx, &st8);
+                    llcc68_get_irq_status(&inst->ctx, &fl);
+                    llcc68_get_device_errors(&inst->ctx, &de);
                 } else if (inst->chip == LORA_CHIP_SX1262) {
-                    sx1262_get_status((sx1262_handle_t *)inst->context, &st8);
-                    sx1262_get_irq_status((sx1262_handle_t *)inst->context, &fl);
+                    sx1262_get_status(&inst->ctx, &st8);
+                    sx1262_get_irq_status(&inst->ctx, &fl);
                 }   /* LR1121:官方驱动无句柄,跳过寄存器取证 */
                 printf("[%s] idx=%u CAD TIMEOUT x%u st=0x%02X(mode=%u) flags=0x%04X devErr=0x%04X\r\n",
                        pname, (unsigned)cur_idx, (unsigned)s_cad_to_cnt[inst->id],

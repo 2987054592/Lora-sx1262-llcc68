@@ -170,8 +170,27 @@ typedef struct {
 } LoraRfParams;
 
 /* ============================ 前向声明 ============================ */
+#include "lora_if_ctx.h"
+
 typedef struct _LoraInstance LoraInstance;
 typedef struct _ap_lora_runtime ap_lora_runtime_t;
+typedef struct _lora_ops lora_ops_t;
+
+/* ============================ 芯片操作函数表(多态) ============================
+ * 每种芯片一张静态 const 表,实例初始化时绑定一次;之后公共层只认 inst->ops,
+ * 不再 switch(inst->chip)。签名统一为强类型 LoraInstance*。 */
+struct _lora_ops {
+    uint8_t (*bind)(LoraInstance *inst, void *handle);
+    uint8_t (*radio_config)(LoraInstance *inst);
+    uint8_t (*apply_config)(LoraInstance *inst);
+    uint8_t (*start_cad)(LoraInstance *inst);
+    uint8_t (*start_rx)(LoraInstance *inst);
+    uint8_t (*send)(LoraInstance *inst, const uint8_t *buf, uint16_t len);
+    uint8_t (*irq_handler)(LoraInstance *inst);
+    uint8_t (*set_idle)(LoraInstance *inst);
+    int16_t (*get_rssi)(LoraInstance *inst);
+    int8_t  (*get_snr)(LoraInstance *inst);
+};
 
 /* ============================ 硬件（1:1 引脚绑定） ============================ */
 typedef struct {
@@ -380,7 +399,7 @@ typedef struct {
 /* ============================ 运行时（与实例双向指针互指，1:1） ============================ */
 /* runtime 只承载"业务状态机 + 数据"(phase/radio/running/扫描表与结果)，
  * 硬件动作(写参数/发 CAD/读 RSSI)一律直接调 LoraDevice 的 lora_* 系列,
- * 多态已在 LoraDevice 内按 inst->chip 完成,这里不放重复的函数指针。 */
+ * 多态已由 inst->ops 函数表完成,这里只放业务状态,不放函数指针。 */
 struct _ap_lora_runtime {
     LoraInstance *inst;         /**< 反向指回芯片实例 */
 
@@ -420,6 +439,8 @@ struct _ap_lora_runtime {
 
 /* ============================ 芯片实例 ============================ */
 struct _LoraInstance {
+    lora_if_ctx_t ctx;          /**< 驱动上下文槽位(必须恒为第一个成员:&inst->ctx == inst,
+                                 *  库经 ctx->drv 取 handle,interface 经强转回 inst 取 hw) */
     lora_chip_t chip;           /**< 芯片类型 */
     uint8_t     id;             /**< 逻辑芯片号(上位机 cmd.chip 用的编号 0..3) */
     LoraHw      hw;             /**< 硬件引脚 */
@@ -429,13 +450,13 @@ struct _LoraInstance {
     LoraCadParams cad;          /**< CAD 参数 */
     LoraRfParams  rf;           /**< 射频参数 */
 
-    void               *context;  /**< sx1262_handle_t / llcc68_handle_t */
     volatile uint8_t    ready;    /**< 1=芯片初始化完成;IRQ 任务据此丢弃复位/上电毛刺中断 */
     ap_lora_runtime_t  *rt;       /**< 专属运行时（1:1） */
     TaskHandle_t        task;     /**< 本实例的芯片专属业务任务(RX/扫描 + TX 发送),不是中断标记任务 */
     TaskHandle_t        rx_task;  /**< 本实例的接收任务(DIO1 读数据),ISR 按此通知 */
 
     void (*callBack)(uint16_t type, uint8_t *buf, uint16_t len);   /* 驱动 IRQ 事件回调 */
+    const lora_ops_t *ops;    /**< 芯片操作函数表(bind 时按 chip 填一次,之后不变) */
 };
 typedef struct {
     uint8_t serverIp[4];

@@ -152,9 +152,10 @@
  *             - 1 spi read failed
  * @note       none
  */
-static uint8_t a_sx1262_spi_read(sx1262_handle_t *handle, uint8_t reg, uint8_t *buf, uint16_t len)
+static uint8_t a_sx1262_spi_read(lora_if_ctx_t *ctx, uint8_t reg, uint8_t *buf, uint16_t len)
 {
-    if (handle->spi_write_read(&reg, 1, buf, len) != 0)   /* spi read */
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
+    if (handle->spi_write_read(ctx, &reg, 1, buf, len) != 0)   /* spi read */
     {
         return 1;                                         /* return error */
     }
@@ -176,11 +177,12 @@ static uint8_t a_sx1262_spi_read(sx1262_handle_t *handle, uint8_t reg, uint8_t *
  *            - 2 len is over 383
  * @note      none
  */
-static uint8_t a_sx1262_spi_write(sx1262_handle_t *handle, uint8_t reg, uint8_t *buf, uint16_t len)
+static uint8_t a_sx1262_spi_write(lora_if_ctx_t *ctx, uint8_t reg, uint8_t *buf, uint16_t len)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     if (len > (384 - 1))                                              /* check the length */
     {
-        handle->debug_print("sx1262: len is over 383.\n");            /* len is over 383 */
+        handle->debug_print(ctx, "sx1262: len is over 383.\n");            /* len is over 383 */
         
         return 2;                                                     /* return error */
     }
@@ -188,7 +190,7 @@ static uint8_t a_sx1262_spi_write(sx1262_handle_t *handle, uint8_t reg, uint8_t 
     memset(handle->buf, 0, sizeof(uint8_t) * 384);                    /* clear the buffer */
     handle->buf[0] = reg;                                             /* set the reg */
     memcpy(&handle->buf[1], buf, len);                                /* copy the buffer */
-    if (handle->spi_write_read(handle->buf, len + 1, NULL, 0) != 0)   /* spi write */
+    if (handle->spi_write_read(ctx, handle->buf, len + 1, NULL, 0) != 0)   /* spi write */
     {
         return 1;                                                     /* return error */
     }
@@ -210,13 +212,14 @@ static uint8_t a_sx1262_spi_write(sx1262_handle_t *handle, uint8_t reg, uint8_t 
  *             - 2 len is over 383
  * @note       none
  */
-static uint8_t a_sx1262_spi_read_register(sx1262_handle_t *handle, uint16_t reg, uint8_t *buf, uint16_t len)
+static uint8_t a_sx1262_spi_read_register(lora_if_ctx_t *ctx, uint16_t reg, uint8_t *buf, uint16_t len)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t reg_buf[3];
     
     if (len > (384 - 1))                                                            /* check the length */
     {
-        handle->debug_print("sx1262: len is over 383.\n");                          /* len is over 383 */
+        handle->debug_print(ctx, "sx1262: len is over 383.\n");                          /* len is over 383 */
         
         return 2;                                                                   /* return error */
     }
@@ -225,7 +228,7 @@ static uint8_t a_sx1262_spi_read_register(sx1262_handle_t *handle, uint16_t reg,
     reg_buf[0] = SX1262_COMMAND_READ_REGISTER;                                      /* set the command */
     reg_buf[1] = (reg >> 8) & 0xFF;                                                 /* set msb */
     reg_buf[2] = (reg >> 0) & 0xFF;                                                 /* set lsb */
-    if (handle->spi_write_read((uint8_t *)reg_buf, 3, handle->buf, len + 1) != 0)   /* spi read */
+    if (handle->spi_write_read(ctx, (uint8_t *)reg_buf, 3, handle->buf, len + 1) != 0)   /* spi read */
     {
         return 1;                                                                   /* return error */
     }
@@ -249,11 +252,12 @@ static uint8_t a_sx1262_spi_read_register(sx1262_handle_t *handle, uint16_t reg,
  *            - 2 len is over 381
  * @note      none
  */
-static uint8_t a_sx1262_spi_write_register(sx1262_handle_t *handle, uint16_t reg, uint8_t *buf, uint16_t len)
+static uint8_t a_sx1262_spi_write_register(lora_if_ctx_t *ctx, uint16_t reg, uint8_t *buf, uint16_t len)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     if (len > (384 - 3))                                              /* check the length */
     {
-        handle->debug_print("sx1262: len is over 381.\n");            /* len is over 381 */
+        handle->debug_print(ctx, "sx1262: len is over 381.\n");            /* len is over 381 */
         
         return 2;                                                     /* return error */
     }
@@ -263,7 +267,7 @@ static uint8_t a_sx1262_spi_write_register(sx1262_handle_t *handle, uint16_t reg
     handle->buf[1] = (reg >> 8) & 0xFF;                               /* set reg msb */
     handle->buf[2] = (reg >> 0) & 0xFF;                               /* set reg lsb */
     memcpy(&handle->buf[3], buf, len);                                /* copy the buffer */
-    if (handle->spi_write_read(handle->buf, len + 3, NULL, 0) != 0)   /* spi write */
+    if (handle->spi_write_read(ctx, handle->buf, len + 3, NULL, 0) != 0)   /* spi write */
     {
         return 1;                                                     /* return error */
     }
@@ -285,11 +289,12 @@ static uint8_t a_sx1262_spi_write_register(sx1262_handle_t *handle, uint16_t reg
  *            - 2 len is over 382
  * @note      none
  */
-static uint8_t a_sx1262_spi_write_buffer(sx1262_handle_t *handle, uint8_t offset, uint8_t *buf, uint16_t len)
+static uint8_t a_sx1262_spi_write_buffer(lora_if_ctx_t *ctx, uint8_t offset, uint8_t *buf, uint16_t len)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     if (len > (384 - 2))                                              /* check the length */
     {
-        handle->debug_print("sx1262: len is over 382.\n");            /* len is over 382 */
+        handle->debug_print(ctx, "sx1262: len is over 382.\n");            /* len is over 382 */
         
         return 2;                                                     /* return error */
     }
@@ -298,7 +303,7 @@ static uint8_t a_sx1262_spi_write_buffer(sx1262_handle_t *handle, uint8_t offset
     handle->buf[0] = SX1262_COMMAND_WRITE_BUFFER;                     /* set the command */
     handle->buf[1] = offset;                                          /* set reg msb */
     memcpy(&handle->buf[2], buf, len);                                /* copy the buffer */
-    if (handle->spi_write_read(handle->buf, len + 2, NULL, 0) != 0)   /* spi write */
+    if (handle->spi_write_read(ctx, handle->buf, len + 2, NULL, 0) != 0)   /* spi write */
     {
         return 1;                                                     /* return error */
     }
@@ -320,13 +325,14 @@ static uint8_t a_sx1262_spi_write_buffer(sx1262_handle_t *handle, uint8_t offset
  *             - 2 len is over 383
  * @note      none
  */
-static uint8_t a_sx1262_spi_read_buffer(sx1262_handle_t *handle, uint8_t offset, uint8_t *buf, uint16_t len)
+static uint8_t a_sx1262_spi_read_buffer(lora_if_ctx_t *ctx, uint8_t offset, uint8_t *buf, uint16_t len)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t reg_buf[2];
     
     if (len > (384 - 1))                                                            /* check the length */
     {
-        handle->debug_print("sx1262: len is over 383.\n");                          /* len is over 383 */
+        handle->debug_print(ctx, "sx1262: len is over 383.\n");                          /* len is over 383 */
         
         return 2;                                                                   /* return error */
     }
@@ -334,7 +340,7 @@ static uint8_t a_sx1262_spi_read_buffer(sx1262_handle_t *handle, uint8_t offset,
     memset(handle->buf, 0, sizeof(uint8_t) * 384);                                  /* clear the buffer */
     reg_buf[0] = SX1262_COMMAND_READ_BUFFER ;                                       /* set the command */
     reg_buf[1] = offset;                                                            /* set msb */
-    if (handle->spi_write_read((uint8_t *)reg_buf, 2, handle->buf, len + 1) != 0)   /* spi write */
+    if (handle->spi_write_read(ctx, (uint8_t *)reg_buf, 2, handle->buf, len + 1) != 0)   /* spi write */
     {
         return 1;                                                                   /* return error */
     }
@@ -358,8 +364,9 @@ static uint8_t a_sx1262_spi_read_buffer(sx1262_handle_t *handle, uint8_t offset,
  * 与原实现的 100 × delay_ms(10) 超时量级保持一致 */
 #define SX1262_BUSY_SPIN_MAX    2000000UL
 
-static uint8_t a_sx1262_check_busy(sx1262_handle_t *handle)
+static uint8_t a_sx1262_check_busy(lora_if_ctx_t *ctx)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t  level;
     uint32_t spin = 0;
     
@@ -367,7 +374,7 @@ static uint8_t a_sx1262_check_busy(sx1262_handle_t *handle)
      * 原实现在 BUSY 为高时 delay_ms(10),一个扫描点 ~10 条命令就被抬高到约 100ms。 */
     while (1)                                                 /* loop */
     {
-        if (handle->busy_gpio_read((uint8_t *)&level) != 0)   /* read busy gpio */
+        if (handle->busy_gpio_read(ctx, (uint8_t *)&level) != 0)   /* read busy gpio */
         {
             return 1;                                         /* return error */
         }
@@ -392,8 +399,9 @@ static uint8_t a_sx1262_check_busy(sx1262_handle_t *handle)
  *            - 3 handle is not initialized
  * @note      none
  */
-uint8_t sx1262_irq_handler(sx1262_handle_t *handle)
+uint8_t sx1262_irq_handler(lora_if_ctx_t *ctx)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[3]; 
     uint16_t status;
@@ -408,18 +416,18 @@ uint8_t sx1262_irq_handler(sx1262_handle_t *handle)
     }
     
     memset(buf, 0, sizeof(uint8_t) * 3);                                                                       /* clear the buffer */
-    res = a_sx1262_spi_read(handle, SX1262_COMMAND_GET_IRQ_STATUS, (uint8_t *)buf, 3);                         /* read command */
+    res = a_sx1262_spi_read(ctx, SX1262_COMMAND_GET_IRQ_STATUS, (uint8_t *)buf, 3);                         /* read command */
     if (res != 0)                                                                                              /* check result */
     {
-        handle->debug_print("sx1262: get irq status failed.\n");                                               /* get irq status failed */
+        handle->debug_print(ctx, "sx1262: get irq status failed.\n");                                               /* get irq status failed */
        
         return 1;                                                                                              /* return error */
     }
     status = ((uint16_t)buf[1] << 8) | buf[2];                                                                 /* set status */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_CLEAR_IRQ_STATUS, (uint8_t *)&buf[1], 2);                  /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_CLEAR_IRQ_STATUS, (uint8_t *)&buf[1], 2);                  /* write command */
     if (res != 0)                                                                                              /* check result */
     {
-        handle->debug_print("sx1262: clear irq status failed.\n");                                             /* clear irq status failed */
+        handle->debug_print(ctx, "sx1262: clear irq status failed.\n");                                             /* clear irq status failed */
        
         return 1;                                                                                              /* return error */
     }
@@ -429,35 +437,35 @@ uint8_t sx1262_irq_handler(sx1262_handle_t *handle)
     {
         if (handle->receive_callback != NULL)                                                                  /* if receive callback */
         {
-            handle->receive_callback(SX1262_IRQ_PREAMBLE_DETECTED, NULL, 0);                                   /* run callback */
+            handle->receive_callback(ctx, SX1262_IRQ_PREAMBLE_DETECTED, NULL, 0);                                   /* run callback */
         }
     }
     if ((status & SX1262_IRQ_SYNC_WORD_VALID) != 0)                                                            /* if valid sync word detected */
     {
         if (handle->receive_callback != NULL)                                                                  /* if receive callback */
         {
-            handle->receive_callback(SX1262_IRQ_SYNC_WORD_VALID, NULL, 0);                                     /* run callback */
+            handle->receive_callback(ctx, SX1262_IRQ_SYNC_WORD_VALID, NULL, 0);                                     /* run callback */
         }
     }
     if ((status & SX1262_IRQ_HEADER_VALID) != 0)                                                               /* if valid header */
     {
         if (handle->receive_callback != NULL)                                                                  /* if receive callback */
         {
-            handle->receive_callback(SX1262_IRQ_HEADER_VALID, NULL, 0);                                        /* run callback */
+            handle->receive_callback(ctx, SX1262_IRQ_HEADER_VALID, NULL, 0);                                        /* run callback */
         }
     }
     if ((status & SX1262_IRQ_HEADER_ERR) != 0)                                                                 /* if header error */
     {
         if (handle->receive_callback != NULL)                                                                  /* if receive callback */
         {
-            handle->receive_callback(SX1262_IRQ_HEADER_ERR, NULL, 0);                                          /* run callback */
+            handle->receive_callback(ctx, SX1262_IRQ_HEADER_ERR, NULL, 0);                                          /* run callback */
         }
     }
     if ((status & SX1262_IRQ_CRC_ERR) != 0)                                                                    /* if crc error */
     {
         if (handle->receive_callback != NULL)                                                                  /* if receive callback */
         {
-            handle->receive_callback(SX1262_IRQ_CRC_ERR, NULL, 0);                                             /* run callback */
+            handle->receive_callback(ctx, SX1262_IRQ_CRC_ERR, NULL, 0);                                             /* run callback */
         }
         handle->crc_error = 1;                                                                                 /* set crc error */
     }
@@ -465,7 +473,7 @@ uint8_t sx1262_irq_handler(sx1262_handle_t *handle)
     {
         if (handle->receive_callback != NULL)                                                                  /* if receive callback */
         {
-            handle->receive_callback(SX1262_IRQ_CAD_DONE, NULL, 0);                                            /* run callback */
+            handle->receive_callback(ctx, SX1262_IRQ_CAD_DONE, NULL, 0);                                            /* run callback */
         }
         handle->cad_done = 1;                                                                                  /* set cad done */
     }
@@ -473,7 +481,7 @@ uint8_t sx1262_irq_handler(sx1262_handle_t *handle)
     {
         if (handle->receive_callback != NULL)                                                                  /* if receive callback */
         {
-            handle->receive_callback(SX1262_IRQ_CAD_DETECTED, NULL, 0);                                        /* run callback */
+            handle->receive_callback(ctx, SX1262_IRQ_CAD_DETECTED, NULL, 0);                                        /* run callback */
         }
         handle->cad_detected = 1;                                                                              /* set detected */
     }
@@ -483,34 +491,34 @@ uint8_t sx1262_irq_handler(sx1262_handle_t *handle)
         uint8_t mask;
         
         control = 0x00;
-        res = a_sx1262_spi_write_register(handle, SX1262_REG_RTC_CONTROL, (uint8_t *)&control, 1);             /* write register */
+        res = a_sx1262_spi_write_register(ctx, SX1262_REG_RTC_CONTROL, (uint8_t *)&control, 1);             /* write register */
         if (res != 0)                                                                                          /* check result */
         {
-            handle->debug_print("sx1262: write register failed.\n");                                           /* write register failed */
+            handle->debug_print(ctx, "sx1262: write register failed.\n");                                           /* write register failed */
            
             return 1;                                                                                          /* return error */
         }
         
         /* read mask */
-        res = a_sx1262_spi_read_register(handle, SX1262_REG_EVENT_MASK, (uint8_t *)&mask, 1);                  /* read register */
+        res = a_sx1262_spi_read_register(ctx, SX1262_REG_EVENT_MASK, (uint8_t *)&mask, 1);                  /* read register */
         if (res != 0)                                                                                          /* check result */
         {
-            handle->debug_print("sx1262: read register failed.\n");                                            /* read register failed */
+            handle->debug_print(ctx, "sx1262: read register failed.\n");                                            /* read register failed */
            
             return 1;                                                                                          /* return error */
         }
         mask |= 0x02;                                                                                          /* set mask */
-        res = a_sx1262_spi_write_register(handle, SX1262_REG_EVENT_MASK, (uint8_t *)&mask, 1);                 /* write register */
+        res = a_sx1262_spi_write_register(ctx, SX1262_REG_EVENT_MASK, (uint8_t *)&mask, 1);                 /* write register */
         if (res != 0)                                                                                          /* check result */
         {
-            handle->debug_print("sx1262: write register failed.\n");                                           /* write register failed */
+            handle->debug_print(ctx, "sx1262: write register failed.\n");                                           /* write register failed */
            
             return 1;                                                                                          /* return error */
         }
         
         if (handle->receive_callback != NULL)                                                                  /* if receive callback */
         {
-            handle->receive_callback(SX1262_IRQ_TIMEOUT, NULL, 0);                                             /* run callback */
+            handle->receive_callback(ctx, SX1262_IRQ_TIMEOUT, NULL, 0);                                             /* run callback */
         }
         handle->timeout = 1;                                                                                   /* flag timeout */
     }
@@ -518,7 +526,7 @@ uint8_t sx1262_irq_handler(sx1262_handle_t *handle)
     {
         if (handle->receive_callback != NULL)                                                                  /* if receive callback */
         {
-            handle->receive_callback(SX1262_IRQ_TX_DONE, NULL, 0);                                             /* run callback */
+            handle->receive_callback(ctx, SX1262_IRQ_TX_DONE, NULL, 0);                                             /* run callback */
         }
         handle->tx_done = 1;                                                                                   /* flag tx done */
     }
@@ -528,21 +536,21 @@ uint8_t sx1262_irq_handler(sx1262_handle_t *handle)
         uint8_t rx_start_buffer_pointer;
         
         memset(buf, 0, sizeof(uint8_t) * 3);                                                                   /* clear the buffer */
-        res = a_sx1262_spi_read(handle, SX1262_COMMAND_GET_RX_BUFFER_STATUS, (uint8_t *)buf, 3);               /* read command */
+        res = a_sx1262_spi_read(ctx, SX1262_COMMAND_GET_RX_BUFFER_STATUS, (uint8_t *)buf, 3);               /* read command */
         if (res != 0)                                                                                          /* check result */
         {
-            handle->debug_print("sx1262: get rx buffer status failed.\n");                                     /* get rx buffer status failed */
+            handle->debug_print(ctx, "sx1262: get rx buffer status failed.\n");                                     /* get rx buffer status failed */
            
             return 1;                                                                                          /* return error */
         }
         payload_length_rx = buf[1];                                                                            /* set status */
         rx_start_buffer_pointer = buf[2];                                                                      /* set status */
         
-        res = a_sx1262_spi_read_buffer(handle, rx_start_buffer_pointer, handle->receive_buf,
+        res = a_sx1262_spi_read_buffer(ctx, rx_start_buffer_pointer, handle->receive_buf,
                                        payload_length_rx);                                                     /* read buffer */
         if (res != 0)                                                                                          /* check result */
         {
-            handle->debug_print("sx1262: read buffer failed.\n");                                              /* read buffer failed */
+            handle->debug_print(ctx, "sx1262: read buffer failed.\n");                                              /* read buffer failed */
            
             return 1;                                                                                          /* return error */
         }
@@ -550,11 +558,11 @@ uint8_t sx1262_irq_handler(sx1262_handle_t *handle)
         {
             if (handle->crc_error == 0)                                                                        /* check crc error */
             {
-                handle->receive_callback(SX1262_IRQ_RX_DONE, handle->receive_buf, payload_length_rx);          /* run callback */
+                handle->receive_callback(ctx, SX1262_IRQ_RX_DONE, handle->receive_buf, payload_length_rx);          /* run callback */
             }
             else
             {
-                handle->receive_callback(SX1262_IRQ_RX_DONE, NULL, 0);                                         /* run callback */
+                handle->receive_callback(ctx, SX1262_IRQ_RX_DONE, NULL, 0);                                         /* run callback */
             }
         }
     }
@@ -575,8 +583,9 @@ uint8_t sx1262_irq_handler(sx1262_handle_t *handle)
  *            - 6 reset chip failed
  * @note      none
  */
-uint8_t sx1262_init(sx1262_handle_t *handle)
+uint8_t sx1262_init(lora_if_ctx_t *ctx)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t buf[1];
     uint8_t prev;
     
@@ -590,140 +599,140 @@ uint8_t sx1262_init(sx1262_handle_t *handle)
     }
     if (handle->spi_init == NULL)                                                          /* check spi_init */
     {
-        handle->debug_print("sx1262: spi_init is null.\n");                                /* spi_init is null */
+        handle->debug_print(ctx, "sx1262: spi_init is null.\n");                                /* spi_init is null */
        
         return 3;                                                                          /* return error */
     }
     if (handle->spi_deinit == NULL)                                                        /* check spi_deinit */
     {
-        handle->debug_print("sx1262: spi_deinit is null.\n");                              /* spi_deinit is null */
+        handle->debug_print(ctx, "sx1262: spi_deinit is null.\n");                              /* spi_deinit is null */
        
         return 3;                                                                          /* return error */
     }
     if (handle->spi_write_read == NULL)                                                    /* check spi_write_read */
     {
-        handle->debug_print("sx1262: spi_write_read is null.\n");                          /* spi_write_read is null */
+        handle->debug_print(ctx, "sx1262: spi_write_read is null.\n");                          /* spi_write_read is null */
        
         return 3;                                                                          /* return error */
     }
     if (handle->reset_gpio_init == NULL)                                                   /* check reset_gpio_init */
     {
-        handle->debug_print("sx1262: reset_gpio_init is null.\n");                         /* reset_gpio_init is null */
+        handle->debug_print(ctx, "sx1262: reset_gpio_init is null.\n");                         /* reset_gpio_init is null */
        
         return 3;                                                                          /* return error */
     }
     if (handle->reset_gpio_deinit == NULL)                                                 /* check reset_gpio_deinit */
     {
-        handle->debug_print("sx1262: reset_gpio_deinit is null.\n");                       /* reset_gpio_deinit is null */
+        handle->debug_print(ctx, "sx1262: reset_gpio_deinit is null.\n");                       /* reset_gpio_deinit is null */
        
         return 3;                                                                          /* return error */
     }
     if (handle->reset_gpio_write == NULL)                                                  /* check reset_gpio_write */
     {
-        handle->debug_print("sx1262: reset_gpio_write is null.\n");                        /* reset_gpio_write is null */
+        handle->debug_print(ctx, "sx1262: reset_gpio_write is null.\n");                        /* reset_gpio_write is null */
        
         return 3;                                                                          /* return error */
     }
     if (handle->busy_gpio_init == NULL)                                                    /* check busy_gpio_init */
     {
-        handle->debug_print("sx1262: busy_gpio_init is null.\n");                          /* busy_gpio_init is null */
+        handle->debug_print(ctx, "sx1262: busy_gpio_init is null.\n");                          /* busy_gpio_init is null */
        
         return 3;                                                                          /* return error */
     }
     if (handle->busy_gpio_deinit == NULL)                                                  /* check busy_gpio_deinit */
     {
-        handle->debug_print("sx1262: busy_gpio_deinit is null.\n");                        /* busy_gpio_deinit is null */
+        handle->debug_print(ctx, "sx1262: busy_gpio_deinit is null.\n");                        /* busy_gpio_deinit is null */
        
         return 3;                                                                          /* return error */
     }
     if (handle->busy_gpio_read == NULL)                                                    /* check busy_gpio_read */
     {
-        handle->debug_print("sx1262: busy_gpio_read is null.\n");                          /* busy_gpio_read is null */
+        handle->debug_print(ctx, "sx1262: busy_gpio_read is null.\n");                          /* busy_gpio_read is null */
        
         return 3;                                                                          /* return error */
     }
     if (handle->delay_ms == NULL)                                                          /* check delay_ms */
     {
-        handle->debug_print("sx1262: delay_ms is null.\n");                                /* delay_ms is null */
+        handle->debug_print(ctx, "sx1262: delay_ms is null.\n");                                /* delay_ms is null */
        
         return 3;                                                                          /* return error */
     }
     if (handle->receive_callback == NULL)                                                  /* check receive_callback */
     {
-        handle->debug_print("sx1262: receive_callback is null.\n");                        /* receive_callback is null */
+        handle->debug_print(ctx, "sx1262: receive_callback is null.\n");                        /* receive_callback is null */
        
         return 3;                                                                          /* return error */
     }
     
-    if (handle->spi_init() != 0)                                                           /* spi initialization */
+    if (handle->spi_init(ctx) != 0)                                                           /* spi initialization */
     {
-        handle->debug_print("sx1262: spi initialization failed.\n");                       /* spi initialization failed */
+        handle->debug_print(ctx, "sx1262: spi initialization failed.\n");                       /* spi initialization failed */
        
         return 1;                                                                          /* return error */ 
     }
-    if (handle->reset_gpio_init() != 0)                                                    /* reset gpio initialization */
+    if (handle->reset_gpio_init(ctx) != 0)                                                    /* reset gpio initialization */
     {
-        handle->debug_print("sx1262: reset gpio initialization failed.\n");                /* reset gpio initialization failed */
-        (void)handle->spi_deinit();                                                        /* spi deinit */
+        handle->debug_print(ctx, "sx1262: reset gpio initialization failed.\n");                /* reset gpio initialization failed */
+        (void)handle->spi_deinit(ctx);                                                        /* spi deinit */
         
         return 4;                                                                          /* return error */ 
     }
-    if (handle->busy_gpio_init() != 0)                                                     /* busy gpio initialization */
+    if (handle->busy_gpio_init(ctx) != 0)                                                     /* busy gpio initialization */
     {
-        handle->debug_print("sx1262: busy gpio initialization failed.\n");                 /* busy gpio initialization failed */
-        (void)handle->spi_deinit();                                                        /* spi deinit */
-        (void)handle->reset_gpio_deinit();                                                 /* reset gpio deinit */
+        handle->debug_print(ctx, "sx1262: busy gpio initialization failed.\n");                 /* busy gpio initialization failed */
+        (void)handle->spi_deinit(ctx);                                                        /* spi deinit */
+        (void)handle->reset_gpio_deinit(ctx);                                                 /* reset gpio deinit */
         
         return 5;                                                                          /* return error */ 
     }
     
-    if (handle->reset_gpio_write(1) != 0)                                                  /* set high */
+    if (handle->reset_gpio_write(ctx, 1) != 0)                                                  /* set high */
     {
-        handle->debug_print("sx1262: reset chip failed.\n");                               /* reset chip failed */
-        (void)handle->spi_deinit();                                                        /* spi deinit */
-        (void)handle->reset_gpio_deinit();                                                 /* reset gpio deinit */
-        (void)handle->busy_gpio_deinit();                                                  /* busy gpio deinit */
+        handle->debug_print(ctx, "sx1262: reset chip failed.\n");                               /* reset chip failed */
+        (void)handle->spi_deinit(ctx);                                                        /* spi deinit */
+        (void)handle->reset_gpio_deinit(ctx);                                                 /* reset gpio deinit */
+        (void)handle->busy_gpio_deinit(ctx);                                                  /* busy gpio deinit */
         
         return 6;                                                                          /* return error */ 
     }
-    handle->delay_ms(5);                                                                   /* delay 5 ms */
-    if (handle->reset_gpio_write(0) != 0)                                                  /* set low */
+    handle->delay_ms(ctx, 5);                                                                   /* delay 5 ms */
+    if (handle->reset_gpio_write(ctx, 0) != 0)                                                  /* set low */
     {
-        handle->debug_print("sx1262: reset chip failed.\n");                               /* reset chip failed */
-        (void)handle->spi_deinit();                                                        /* spi deinit */
-        (void)handle->reset_gpio_deinit();                                                 /* reset gpio deinit */
-        (void)handle->busy_gpio_deinit();                                                  /* busy gpio deinit */
+        handle->debug_print(ctx, "sx1262: reset chip failed.\n");                               /* reset chip failed */
+        (void)handle->spi_deinit(ctx);                                                        /* spi deinit */
+        (void)handle->reset_gpio_deinit(ctx);                                                 /* reset gpio deinit */
+        (void)handle->busy_gpio_deinit(ctx);                                                  /* busy gpio deinit */
         
         return 6;                                                                          /* return error */ 
     }
-    handle->delay_ms(10);                                                                  /* delay 10 ms */
-    if (handle->reset_gpio_write(1) != 0)                                                  /* set high */
+    handle->delay_ms(ctx, 10);                                                                  /* delay 10 ms */
+    if (handle->reset_gpio_write(ctx, 1) != 0)                                                  /* set high */
     {
-        handle->debug_print("sx1262: reset chip failed.\n");                               /* reset chip failed */
-        (void)handle->spi_deinit();                                                        /* spi deinit */
-        (void)handle->reset_gpio_deinit();                                                 /* reset gpio deinit */
-        (void)handle->busy_gpio_deinit();                                                  /* busy gpio deinit */
+        handle->debug_print(ctx, "sx1262: reset chip failed.\n");                               /* reset chip failed */
+        (void)handle->spi_deinit(ctx);                                                        /* spi deinit */
+        (void)handle->reset_gpio_deinit(ctx);                                                 /* reset gpio deinit */
+        (void)handle->busy_gpio_deinit(ctx);                                                  /* busy gpio deinit */
         
         return 6;                                                                          /* return error */ 
     }
-    handle->delay_ms(5);                                                                   /* delay 5 ms */
+    handle->delay_ms(ctx, 5);                                                                   /* delay 5 ms */
     
-    if (a_sx1262_spi_read(handle, SX1262_COMMAND_GET_STATUS, (uint8_t *)buf, 1) != 0)      /* read command */
+    if (a_sx1262_spi_read(ctx, SX1262_COMMAND_GET_STATUS, (uint8_t *)buf, 1) != 0)      /* read command */
     {
-        handle->debug_print("sx1262: get status failed.\n");                               /* get status failed */
-        (void)handle->spi_deinit();                                                        /* spi deinit */
-        (void)handle->reset_gpio_deinit();                                                 /* reset gpio deinit */
-        (void)handle->busy_gpio_deinit();                                                  /* busy gpio deinit */
+        handle->debug_print(ctx, "sx1262: get status failed.\n");                               /* get status failed */
+        (void)handle->spi_deinit(ctx);                                                        /* spi deinit */
+        (void)handle->reset_gpio_deinit(ctx);                                                 /* reset gpio deinit */
+        (void)handle->busy_gpio_deinit(ctx);                                                  /* busy gpio deinit */
         
         return 6;                                                                          /* return error */
     }
     prev = 0x00;
-    if (a_sx1262_spi_write(handle, SX1262_COMMAND_SET_STANDBY, (uint8_t *)&prev, 1) != 0)  /* write command */
+    if (a_sx1262_spi_write(ctx, SX1262_COMMAND_SET_STANDBY, (uint8_t *)&prev, 1) != 0)  /* write command */
     {
-        handle->debug_print("sx1262: set standby failed.\n");                              /* set standby failed */
-        (void)handle->spi_deinit();                                                        /* spi deinit */
-        (void)handle->reset_gpio_deinit();                                                 /* reset gpio deinit */
-        (void)handle->busy_gpio_deinit();                                                  /* busy gpio deinit */
+        handle->debug_print(ctx, "sx1262: set standby failed.\n");                              /* set standby failed */
+        (void)handle->spi_deinit(ctx);                                                        /* spi deinit */
+        (void)handle->reset_gpio_deinit(ctx);                                                 /* reset gpio deinit */
+        (void)handle->busy_gpio_deinit(ctx);                                                  /* busy gpio deinit */
         
         return 6;                                                                          /* return error */
     }
@@ -746,8 +755,9 @@ uint8_t sx1262_init(sx1262_handle_t *handle)
  *            - 7 reset gpio deinit failed
  * @note      none
  */
-uint8_t sx1262_deinit(sx1262_handle_t *handle)
+uint8_t sx1262_deinit(lora_if_ctx_t *ctx)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res, prev;
     
     if (handle == NULL)                                                                    /* check handle */
@@ -759,41 +769,41 @@ uint8_t sx1262_deinit(sx1262_handle_t *handle)
         return 3;                                                                          /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                     /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                     /* check busy */
     if (res != 0)                                                                          /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                    /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                    /* chip is busy */
        
         return 4;                                                                          /* return error */
     }
     
     prev = 0x00;                                                                           /* set power down */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_SET_SLEEP, (uint8_t *)&prev, 1);       /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_SET_SLEEP, (uint8_t *)&prev, 1);       /* write command */
     if (res != 0)                                                                          /* check result */
     {
-        handle->debug_print("sx1262: power down failed.\n");                               /* power down failed */
+        handle->debug_print(ctx, "sx1262: power down failed.\n");                               /* power down failed */
        
         return 5;                                                                          /* return error */
     }
     
-    res = handle->busy_gpio_deinit();                                                      /* busy gpio deinit */
+    res = handle->busy_gpio_deinit(ctx);                                                      /* busy gpio deinit */
     if (res != 0)                                                                          /* check result */
     {
-        handle->debug_print("sx1262: busy gpio deinit failed.\n");                         /* busy gpio deinit failed */
+        handle->debug_print(ctx, "sx1262: busy gpio deinit failed.\n");                         /* busy gpio deinit failed */
        
         return 6;                                                                          /* return error */
     }
-    res = handle->reset_gpio_deinit();                                                     /* reset gpio deinit */
+    res = handle->reset_gpio_deinit(ctx);                                                     /* reset gpio deinit */
     if (res != 0)                                                                          /* check result */
     {
-        handle->debug_print("sx1262: reset gpio deinit failed.\n");                        /* reset gpio deinit failed */
+        handle->debug_print(ctx, "sx1262: reset gpio deinit failed.\n");                        /* reset gpio deinit failed */
        
         return 7;                                                                          /* return error */
     }
-    res = handle->spi_deinit();                                                            /* spi deinit */
+    res = handle->spi_deinit(ctx);                                                            /* spi deinit */
     if (res != 0)                                                                          /* check result */
     {
-        handle->debug_print("sx1262: spi deinit failed.\n");                               /* spi deinit failed */
+        handle->debug_print(ctx, "sx1262: spi deinit failed.\n");                               /* spi deinit failed */
        
         return 1;                                                                          /* return error */
     }
@@ -813,8 +823,9 @@ uint8_t sx1262_deinit(sx1262_handle_t *handle)
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_single_receive(sx1262_handle_t *handle, double us)
+uint8_t sx1262_single_receive(lora_if_ctx_t *ctx, double us)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[3];
     uint16_t clear_irq_param;
@@ -829,10 +840,10 @@ uint8_t sx1262_single_receive(sx1262_handle_t *handle, double us)
         return 3;                                                                               /* return error */
     }
 
-    res = a_sx1262_check_busy(handle);                                                          /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                          /* check busy */
     if (res != 0)                                                                               /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                         /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                         /* chip is busy */
        
         return 4;                                                                               /* return error */
     }
@@ -840,18 +851,18 @@ uint8_t sx1262_single_receive(sx1262_handle_t *handle, double us)
     clear_irq_param = 0x03FF;                                                                   /* set mask */
     buf[0] = (clear_irq_param >> 8) & 0xFF;                                                     /* set param */
     buf[1] = (clear_irq_param >> 0) & 0xFF;                                                     /* set param */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_CLEAR_IRQ_STATUS, (uint8_t *)buf, 2);       /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_CLEAR_IRQ_STATUS, (uint8_t *)buf, 2);       /* write command */
     if (res != 0)                                                                               /* check result */
     {
-        handle->debug_print("sx1262: clear irq status failed.\n");                              /* clear irq status failed */
+        handle->debug_print(ctx, "sx1262: clear irq status failed.\n");                              /* clear irq status failed */
        
         return 1;                                                                               /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                          /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                          /* check busy */
     if (res != 0)                                                                               /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                         /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                         /* chip is busy */
        
         return 4;                                                                               /* return error */
     }
@@ -860,10 +871,10 @@ uint8_t sx1262_single_receive(sx1262_handle_t *handle, double us)
     buf[0] = (timeout >> 16) & 0xFF;                                                            /* bit 23 : 16 */
     buf[1] = (timeout >> 8) & 0xFF;                                                             /* bit 15 : 8 */
     buf[2] = (timeout >> 0) & 0xFF;                                                             /* bit 7 : 0 */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_SET_RX, (uint8_t *)buf, 3);                 /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_SET_RX, (uint8_t *)buf, 3);                 /* write command */
     if (res != 0)                                                                               /* check result */
     {
-        handle->debug_print("sx1262: set rx failed.\n");                                        /* set rx failed */
+        handle->debug_print(ctx, "sx1262: set rx failed.\n");                                        /* set rx failed */
        
         return 1;                                                                               /* return error */
     }
@@ -882,8 +893,9 @@ uint8_t sx1262_single_receive(sx1262_handle_t *handle, double us)
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_continuous_receive(sx1262_handle_t *handle)
+uint8_t sx1262_continuous_receive(lora_if_ctx_t *ctx)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint16_t clear_irq_param;
     uint8_t buf[3];
@@ -897,10 +909,10 @@ uint8_t sx1262_continuous_receive(sx1262_handle_t *handle)
         return 3;                                                                               /* return error */
     }
 
-    res = a_sx1262_check_busy(handle);                                                          /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                          /* check busy */
     if (res != 0)                                                                               /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                         /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                         /* chip is busy */
        
         return 4;                                                                               /* return error */
     }
@@ -908,18 +920,18 @@ uint8_t sx1262_continuous_receive(sx1262_handle_t *handle)
     clear_irq_param = 0x03FF;                                                                   /* set mask */
     buf[0] = (clear_irq_param >> 8) & 0xFF;                                                     /* set param */
     buf[1] = (clear_irq_param >> 0) & 0xFF;                                                     /* set param */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_CLEAR_IRQ_STATUS, (uint8_t *)buf, 2);       /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_CLEAR_IRQ_STATUS, (uint8_t *)buf, 2);       /* write command */
     if (res != 0)                                                                               /* check result */
     {
-        handle->debug_print("sx1262: clear irq status failed.\n");                              /* clear irq status failed */
+        handle->debug_print(ctx, "sx1262: clear irq status failed.\n");                              /* clear irq status failed */
        
         return 1;                                                                               /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                          /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                          /* check busy */
     if (res != 0)                                                                               /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                         /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                         /* chip is busy */
        
         return 4;                                                                               /* return error */
     }
@@ -927,10 +939,10 @@ uint8_t sx1262_continuous_receive(sx1262_handle_t *handle)
     buf[0] = 0xFF;                                                                              /* bit 23 : 16 */
     buf[1] = 0xFF;                                                                              /* bit 15 : 8 */
     buf[2] = 0xFF;                                                                              /* bit 7 : 0 */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_SET_RX, (uint8_t *)buf, 3);                 /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_SET_RX, (uint8_t *)buf, 3);                 /* write command */
     if (res != 0)                                                                               /* check result */
     {
-        handle->debug_print("sx1262: set rx failed.\n");                                        /* set rx failed */
+        handle->debug_print(ctx, "sx1262: set rx failed.\n");                                        /* set rx failed */
        
         return 1;                                                                               /* return error */
     }
@@ -951,8 +963,9 @@ uint8_t sx1262_continuous_receive(sx1262_handle_t *handle)
  *             - 5 cad timeout
  * @note       none
  */
-uint8_t sx1262_lora_cad(sx1262_handle_t *handle, sx1262_bool_t *enable)
+uint8_t sx1262_lora_cad(lora_if_ctx_t *ctx, sx1262_bool_t *enable)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint16_t clear_irq_param;
     uint8_t buf[2];
@@ -967,10 +980,10 @@ uint8_t sx1262_lora_cad(sx1262_handle_t *handle, sx1262_bool_t *enable)
         return 3;                                                                               /* return error */
     }
 
-    res = a_sx1262_check_busy(handle);                                                          /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                          /* check busy */
     if (res != 0)                                                                               /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                         /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                         /* chip is busy */
        
         return 4;                                                                               /* return error */
     }
@@ -978,28 +991,28 @@ uint8_t sx1262_lora_cad(sx1262_handle_t *handle, sx1262_bool_t *enable)
     clear_irq_param = 0x03FF;                                                                   /* set mask */
     buf[0] = (clear_irq_param >> 8) & 0xFF;                                                     /* set param */
     buf[1] = (clear_irq_param >> 0) & 0xFF;                                                     /* set param */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_CLEAR_IRQ_STATUS, (uint8_t *)buf, 2);       /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_CLEAR_IRQ_STATUS, (uint8_t *)buf, 2);       /* write command */
     if (res != 0)                                                                               /* check result */
     {
-        handle->debug_print("sx1262: clear irq status failed.\n");                              /* clear irq status failed */
+        handle->debug_print(ctx, "sx1262: clear irq status failed.\n");                              /* clear irq status failed */
        
         return 1;                                                                               /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                          /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                          /* check busy */
     if (res != 0)                                                                               /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                         /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                         /* chip is busy */
        
         return 4;                                                                               /* return error */
     }
     
     handle->cad_done = 0;                                                                       /* clear cad done */
     handle->cad_detected = 0;                                                                   /* clear cad done */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_SET_CAD, NULL, 0);                          /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_SET_CAD, NULL, 0);                          /* write command */
     if (res != 0)                                                                               /* check result */
     {
-        handle->debug_print("sx1262: set cad failed.\n");                                       /* set cad failed */
+        handle->debug_print(ctx, "sx1262: set cad failed.\n");                                       /* set cad failed */
        
         return 1;                                                                               /* return error */
     }
@@ -1007,12 +1020,12 @@ uint8_t sx1262_lora_cad(sx1262_handle_t *handle, sx1262_bool_t *enable)
     timeout = 10000;                                                                            /*  set timeout */
     while ((timeout != 0) && (handle->cad_done == 0))                                           /* wait */
     {
-        handle->delay_ms(1);                                                                    /* delay 1 ms */
+        handle->delay_ms(ctx, 1);                                                                    /* delay 1 ms */
         timeout--;                                                                              /* timeout-- */
     }
     if (timeout == 0)                                                                           /* check timeout */
     {
-        handle->debug_print("sx1262: cad timeout.\n");                                          /* cad timeout */
+        handle->debug_print(ctx, "sx1262: cad timeout.\n");                                          /* cad timeout */
        
         return 5;                                                                               /* return error */
     }
@@ -1038,8 +1051,9 @@ uint8_t sx1262_lora_cad(sx1262_handle_t *handle, sx1262_bool_t *enable)
  *             - 3 handle is not initialized
  * @note       none
  */
-uint8_t sx1262_check_packet_error(sx1262_handle_t *handle, sx1262_bool_t *enable)
+uint8_t sx1262_check_packet_error(lora_if_ctx_t *ctx, sx1262_bool_t *enable)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     if (handle == NULL)                                  /* check handle */
     {
         return 2;                                        /* return error */
@@ -1076,11 +1090,12 @@ uint8_t sx1262_check_packet_error(sx1262_handle_t *handle, sx1262_bool_t *enable
  *            - 7 unknown result
  * @note      none
  */
-uint8_t sx1262_lora_transmit(sx1262_handle_t *handle, sx1262_clock_source_t standby_src,
+uint8_t sx1262_lora_transmit(lora_if_ctx_t *ctx, sx1262_clock_source_t standby_src,
                              uint16_t preamble_length, sx1262_lora_header_t header_type,
                              sx1262_lora_crc_type_t crc_type, sx1262_bool_t invert_iq_enable,
                              uint8_t *buf, uint16_t len, uint32_t us)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t prev;
     uint8_t buffer[6];
@@ -1097,10 +1112,10 @@ uint8_t sx1262_lora_transmit(sx1262_handle_t *handle, sx1262_clock_source_t stan
         return 3;                                                                                          /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                     /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                     /* check busy */
     if (res != 0)                                                                                          /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                    /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                    /* chip is busy */
        
         return 4;                                                                                          /* return error */
     }
@@ -1108,35 +1123,35 @@ uint8_t sx1262_lora_transmit(sx1262_handle_t *handle, sx1262_clock_source_t stan
     clear_irq_param = 0x03FF;                                                                              /* set mask */
     buffer[0] = (clear_irq_param >> 8) & 0xFF;                                                             /* set param */
     buffer[1] = (clear_irq_param >> 0) & 0xFF;                                                             /* set param */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_CLEAR_IRQ_STATUS, (uint8_t *)buffer, 2);               /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_CLEAR_IRQ_STATUS, (uint8_t *)buffer, 2);               /* write command */
     if (res != 0)                                                                                          /* check result */
     {
-        handle->debug_print("sx1262: clear irq status failed.\n");                                         /* clear irq status failed */
+        handle->debug_print(ctx, "sx1262: clear irq status failed.\n");                                         /* clear irq status failed */
        
         return 1;                                                                                          /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                     /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                     /* check busy */
     if (res != 0)                                                                                          /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                    /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                    /* chip is busy */
        
         return 4;                                                                                          /* return error */
     }
     
     prev = standby_src;                                                                                    /* set param */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_SET_STANDBY, (uint8_t *)&prev, 1);                     /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_SET_STANDBY, (uint8_t *)&prev, 1);                     /* write command */
     if (res != 0)                                                                                          /* check result */
     {
-        handle->debug_print("sx1262: set standby failed.\n");                                              /* set standby failed */
+        handle->debug_print(ctx, "sx1262: set standby failed.\n");                                              /* set standby failed */
        
         return 1;                                                                                          /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                     /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                     /* check busy */
     if (res != 0)                                                                                          /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                    /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                    /* chip is busy */
        
         return 4;                                                                                          /* return error */
     }
@@ -1147,10 +1162,10 @@ uint8_t sx1262_lora_transmit(sx1262_handle_t *handle, sx1262_clock_source_t stan
     buffer[3] = (uint8_t)len;                                                                              /* set param */
     buffer[4] = crc_type;                                                                                  /* set param */
     buffer[5] = invert_iq_enable;                                                                          /* set param */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_SET_PACKET_PARAMS, (uint8_t *)buffer, 6);              /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_SET_PACKET_PARAMS, (uint8_t *)buffer, 6);              /* write command */
     if (res != 0)                                                                                          /* check result */
     {
-        handle->debug_print("sx1262: set lora modulation params failed.\n");                               /* set lora modulation params failed */
+        handle->debug_print(ctx, "sx1262: set lora modulation params failed.\n");                               /* set lora modulation params failed */
        
         return 1;                                                                                          /* return error */
     }
@@ -1159,27 +1174,27 @@ uint8_t sx1262_lora_transmit(sx1262_handle_t *handle, sx1262_clock_source_t stan
     {
         uint8_t setup;
         
-        res = a_sx1262_check_busy(handle);                                                                 /* check busy */
+        res = a_sx1262_check_busy(ctx);                                                                 /* check busy */
         if (res != 0)                                                                                      /* check result */
         {
-            handle->debug_print("sx1262: chip is busy.\n");                                                /* chip is busy */
+            handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                /* chip is busy */
            
             return 4;                                                                                      /* return error */
         }
         
-        res = a_sx1262_spi_read_register(handle, SX1262_REG_IQ_POLARITY_SETUP, (uint8_t *)&setup, 1);      /* read register */
+        res = a_sx1262_spi_read_register(ctx, SX1262_REG_IQ_POLARITY_SETUP, (uint8_t *)&setup, 1);      /* read register */
         if (res != 0)                                                                                      /* check result */
         {
-            handle->debug_print("sx1262: read register failed.\n");                                        /* read register failed */
+            handle->debug_print(ctx, "sx1262: read register failed.\n");                                        /* read register failed */
            
             return 1;                                                                                      /* return error */
         }
         
         setup |= (1 << 2);                                                                                 /* set bit 2 */
-        res = a_sx1262_spi_write_register(handle, SX1262_REG_IQ_POLARITY_SETUP, (uint8_t *)&setup, 1);     /* read register */
+        res = a_sx1262_spi_write_register(ctx, SX1262_REG_IQ_POLARITY_SETUP, (uint8_t *)&setup, 1);     /* read register */
         if (res != 0)                                                                                      /* check result */
         {
-            handle->debug_print("sx1262: read register failed.\n");                                        /* read register failed */
+            handle->debug_print(ctx, "sx1262: read register failed.\n");                                        /* read register failed */
            
             return 1;                                                                                      /* return error */
         }
@@ -1188,51 +1203,51 @@ uint8_t sx1262_lora_transmit(sx1262_handle_t *handle, sx1262_clock_source_t stan
     {
         uint8_t setup;
         
-        res = a_sx1262_check_busy(handle);                                                                 /* check busy */
+        res = a_sx1262_check_busy(ctx);                                                                 /* check busy */
         if (res != 0)                                                                                      /* check result */
         {
-            handle->debug_print("sx1262: chip is busy.\n");                                                /* chip is busy */
+            handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                /* chip is busy */
            
             return 4;                                                                                      /* return error */
         }
         
-        res = a_sx1262_spi_read_register(handle, SX1262_REG_IQ_POLARITY_SETUP, (uint8_t *)&setup, 1);      /* read register */
+        res = a_sx1262_spi_read_register(ctx, SX1262_REG_IQ_POLARITY_SETUP, (uint8_t *)&setup, 1);      /* read register */
         if (res != 0)                                                                                      /* check result */
         {
-            handle->debug_print("sx1262: read register failed.\n");                                        /* read register failed */
+            handle->debug_print(ctx, "sx1262: read register failed.\n");                                        /* read register failed */
            
             return 1;                                                                                      /* return error */
         }
         
         setup &= ~(1 << 2);                                                                                /* clear bit 2 */
-        res = a_sx1262_spi_write_register(handle, SX1262_REG_IQ_POLARITY_SETUP, (uint8_t *)&setup, 1);     /* read register */
+        res = a_sx1262_spi_write_register(ctx, SX1262_REG_IQ_POLARITY_SETUP, (uint8_t *)&setup, 1);     /* read register */
         if (res != 0)                                                                                      /* check result */
         {
-            handle->debug_print("sx1262: read register failed.\n");                                        /* read register failed */
+            handle->debug_print(ctx, "sx1262: read register failed.\n");                                        /* read register failed */
            
             return 1;                                                                                      /* return error */
         }
     }
     
-    res = a_sx1262_check_busy(handle);                                                                     /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                     /* check busy */
     if (res != 0)                                                                                          /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                    /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                    /* chip is busy */
        
         return 4;                                                                                          /* return error */
     }
     
-    if (a_sx1262_spi_write_buffer(handle, 0x00, buf, len) != 0)                                            /* write buffer */
+    if (a_sx1262_spi_write_buffer(ctx, 0x00, buf, len) != 0)                                            /* write buffer */
     {
-        handle->debug_print("sx1262: write buffer failed.\n");                                             /* write buffer failed */
+        handle->debug_print(ctx, "sx1262: write buffer failed.\n");                                             /* write buffer failed */
        
         return 1;                                                                                          /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                     /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                     /* check busy */
     if (res != 0)                                                                                          /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                    /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                    /* chip is busy */
        
         return 4;                                                                                          /* return error */
     }
@@ -1243,17 +1258,17 @@ uint8_t sx1262_lora_transmit(sx1262_handle_t *handle, sx1262_clock_source_t stan
     buffer[2] = (reg >> 0) & 0xFF;                                                                         /* bit 7 : 0 */
     handle->tx_done = 0;                                                                                   /* flag 0 */
     handle->timeout = 0;                                                                                   /* flag 0 */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_SET_TX, (uint8_t *)buffer, 3);                         /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_SET_TX, (uint8_t *)buffer, 3);                         /* write command */
     if (res != 0)                                                                                          /* check result */
     {
-        handle->debug_print("sx1262: set tx failed.\n");                                                   /* set tx failed */
+        handle->debug_print(ctx, "sx1262: set tx failed.\n");                                                   /* set tx failed */
        
         return 1;                                                                                          /* return error */
     }
     ms = us / 1000 + 10000;                                                                                /* set timeout */
     while ((ms != 0) && (handle->tx_done == 0) && (handle->timeout == 0))                                  /* check timeout */
     {
-        handle->delay_ms(1);                                                                               /* delay 1 ms */
+        handle->delay_ms(ctx, 1);                                                                               /* delay 1 ms */
         ms--;                                                                                              /* ms-- */
     }
     if ((ms != 0) && (handle->tx_done == 1))                                                               /* check the result */
@@ -1262,19 +1277,19 @@ uint8_t sx1262_lora_transmit(sx1262_handle_t *handle, sx1262_clock_source_t stan
     }
     else if ((ms == 0) && (handle->tx_done == 0))                                                          /* check the result */
     {
-        handle->debug_print("sx1262: send timeout.\n");                                                    /* send timeout */
+        handle->debug_print(ctx, "sx1262: send timeout.\n");                                                    /* send timeout */
        
         return 5;                                                                                          /* return error */
     }
     else if (handle->timeout == 1)                                                                         /* check the result */
     {
-        handle->debug_print("sx1262: irq timeout.\n");                                                     /* irq timeout */
+        handle->debug_print(ctx, "sx1262: irq timeout.\n");                                                     /* irq timeout */
        
         return 6;                                                                                          /* return error */
     }
     else
     {
-        handle->debug_print("sx1262: unknown result.\n");                                                  /* unknown result */
+        handle->debug_print(ctx, "sx1262: unknown result.\n");                                                  /* unknown result */
        
         return 7;                                                                                          /* return error */
     }
@@ -1294,8 +1309,9 @@ uint8_t sx1262_lora_transmit(sx1262_handle_t *handle, sx1262_clock_source_t stan
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_write_register(sx1262_handle_t *handle, uint16_t reg, uint8_t *buf, uint16_t len)
+uint8_t sx1262_write_register(lora_if_ctx_t *ctx, uint16_t reg, uint8_t *buf, uint16_t len)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                 /* check handle */
@@ -1307,17 +1323,17 @@ uint8_t sx1262_write_register(sx1262_handle_t *handle, uint16_t reg, uint8_t *bu
         return 3;                                                       /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                  /* check busy */
+    res = a_sx1262_check_busy(ctx);                                  /* check busy */
     if (res != 0)                                                       /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                 /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                 /* chip is busy */
        
         return 4;                                                       /* return error */
     }
     
-    if (a_sx1262_spi_write_register(handle, reg, buf, len) != 0)        /* write register */
+    if (a_sx1262_spi_write_register(ctx, reg, buf, len) != 0)        /* write register */
     {
-        handle->debug_print("sx1262: write register failed.\n");        /* write register failed */
+        handle->debug_print(ctx, "sx1262: write register failed.\n");        /* write register failed */
        
         return 1;                                                       /* return error */
     }
@@ -1339,8 +1355,9 @@ uint8_t sx1262_write_register(sx1262_handle_t *handle, uint16_t reg, uint8_t *bu
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_read_register(sx1262_handle_t *handle, uint16_t reg, uint8_t *buf, uint16_t len)
+uint8_t sx1262_read_register(lora_if_ctx_t *ctx, uint16_t reg, uint8_t *buf, uint16_t len)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                /* check handle */
@@ -1352,17 +1369,17 @@ uint8_t sx1262_read_register(sx1262_handle_t *handle, uint16_t reg, uint8_t *buf
         return 3;                                                      /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                 /* check busy */
+    res = a_sx1262_check_busy(ctx);                                 /* check busy */
     if (res != 0)                                                      /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                /* chip is busy */
        
         return 4;                                                      /* return error */
     }
     
-    if (a_sx1262_spi_read_register(handle, reg, buf, len) != 0)        /* read register */
+    if (a_sx1262_spi_read_register(ctx, reg, buf, len) != 0)        /* read register */
     {
-        handle->debug_print("sx1262: read register failed.\n");        /* read register failed */
+        handle->debug_print(ctx, "sx1262: read register failed.\n");        /* read register failed */
        
         return 1;                                                      /* return error */
     }
@@ -1384,8 +1401,9 @@ uint8_t sx1262_read_register(sx1262_handle_t *handle, uint16_t reg, uint8_t *buf
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_write_buffer(sx1262_handle_t *handle, uint8_t offset, uint8_t *buf, uint16_t len)
+uint8_t sx1262_write_buffer(lora_if_ctx_t *ctx, uint8_t offset, uint8_t *buf, uint16_t len)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                               /* check handle */
@@ -1397,17 +1415,17 @@ uint8_t sx1262_write_buffer(sx1262_handle_t *handle, uint8_t offset, uint8_t *bu
         return 3;                                                     /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                /* check busy */
+    res = a_sx1262_check_busy(ctx);                                /* check busy */
     if (res != 0)                                                     /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");               /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");               /* chip is busy */
        
         return 4;                                                     /* return error */
     }
     
-    if (a_sx1262_spi_write_buffer(handle, offset, buf, len) != 0)     /* write buffer */
+    if (a_sx1262_spi_write_buffer(ctx, offset, buf, len) != 0)     /* write buffer */
     {
-        handle->debug_print("sx1262: write buffer failed.\n");        /* write buffer failed */
+        handle->debug_print(ctx, "sx1262: write buffer failed.\n");        /* write buffer failed */
        
         return 1;                                                     /* return error */
     }
@@ -1429,8 +1447,9 @@ uint8_t sx1262_write_buffer(sx1262_handle_t *handle, uint8_t offset, uint8_t *bu
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_read_buffer(sx1262_handle_t *handle, uint8_t offset, uint8_t *buf, uint16_t len)
+uint8_t sx1262_read_buffer(lora_if_ctx_t *ctx, uint8_t offset, uint8_t *buf, uint16_t len)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                              /* check handle */
@@ -1442,17 +1461,17 @@ uint8_t sx1262_read_buffer(sx1262_handle_t *handle, uint8_t offset, uint8_t *buf
         return 3;                                                    /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                               /* check busy */
+    res = a_sx1262_check_busy(ctx);                               /* check busy */
     if (res != 0)                                                    /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");              /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");              /* chip is busy */
        
         return 4;                                                    /* return error */
     }
     
-    if (a_sx1262_spi_read_buffer(handle, offset, buf, len) != 0)     /* read buffer */
+    if (a_sx1262_spi_read_buffer(ctx, offset, buf, len) != 0)     /* read buffer */
     {
-        handle->debug_print("sx1262: read buffer failed.\n");        /* read buffer failed */
+        handle->debug_print(ctx, "sx1262: read buffer failed.\n");        /* read buffer failed */
        
         return 1;                                                    /* return error */
     }
@@ -1473,8 +1492,9 @@ uint8_t sx1262_read_buffer(sx1262_handle_t *handle, uint8_t offset, uint8_t *buf
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_sleep(sx1262_handle_t *handle, sx1262_start_mode_t mode, sx1262_bool_t rtc_wake_up_enable)
+uint8_t sx1262_set_sleep(lora_if_ctx_t *ctx, sx1262_start_mode_t mode, sx1262_bool_t rtc_wake_up_enable)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t prev;
     
@@ -1487,19 +1507,19 @@ uint8_t sx1262_set_sleep(sx1262_handle_t *handle, sx1262_start_mode_t mode, sx12
         return 3;                                                                          /* return error */
     }
 
-    res = a_sx1262_check_busy(handle);                                                     /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                     /* check busy */
     if (res != 0)                                                                          /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                    /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                    /* chip is busy */
        
         return 4;                                                                          /* return error */
     }
     
     prev = (uint8_t)((mode << 2) | (rtc_wake_up_enable << 0));                             /* set param */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_SET_SLEEP, (uint8_t *)&prev, 1);       /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_SET_SLEEP, (uint8_t *)&prev, 1);       /* write command */
     if (res != 0)                                                                          /* check result */
     {
-        handle->debug_print("sx1262: set sleep failed.\n");                                /* set sleep failed */
+        handle->debug_print(ctx, "sx1262: set sleep failed.\n");                                /* set sleep failed */
        
         return 1;                                                                          /* return error */
     }
@@ -1519,8 +1539,9 @@ uint8_t sx1262_set_sleep(sx1262_handle_t *handle, sx1262_start_mode_t mode, sx12
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_standby(sx1262_handle_t *handle, sx1262_clock_source_t src)
+uint8_t sx1262_set_standby(lora_if_ctx_t *ctx, sx1262_clock_source_t src)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t prev;
     
@@ -1533,19 +1554,19 @@ uint8_t sx1262_set_standby(sx1262_handle_t *handle, sx1262_clock_source_t src)
         return 3;                                                                          /* return error */
     }
 
-    res = a_sx1262_check_busy(handle);                                                     /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                     /* check busy */
     if (res != 0)                                                                          /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                    /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                    /* chip is busy */
        
         return 4;                                                                          /* return error */
     }
     
     prev = src;                                                                            /* set param */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_SET_STANDBY, (uint8_t *)&prev, 1);     /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_SET_STANDBY, (uint8_t *)&prev, 1);     /* write command */
     if (res != 0)                                                                          /* check result */
     {
-        handle->debug_print("sx1262: set standby failed.\n");                              /* set standby failed */
+        handle->debug_print(ctx, "sx1262: set standby failed.\n");                              /* set standby failed */
        
         return 1;                                                                          /* return error */
     }
@@ -1564,8 +1585,9 @@ uint8_t sx1262_set_standby(sx1262_handle_t *handle, sx1262_clock_source_t src)
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_frequency_synthesis(sx1262_handle_t *handle)
+uint8_t sx1262_set_frequency_synthesis(lora_if_ctx_t *ctx)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                     /* check handle */
@@ -1577,18 +1599,18 @@ uint8_t sx1262_set_frequency_synthesis(sx1262_handle_t *handle)
         return 3;                                                           /* return error */
     }
 
-    res = a_sx1262_check_busy(handle);                                      /* check busy */
+    res = a_sx1262_check_busy(ctx);                                      /* check busy */
     if (res != 0)                                                           /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                     /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                     /* chip is busy */
        
         return 4;                                                           /* return error */
     }
     
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_SET_FS, NULL, 0);       /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_SET_FS, NULL, 0);       /* write command */
     if (res != 0)                                                           /* check result */
     {
-        handle->debug_print("sx1262: set fs failed.\n");                    /* set fs failed */
+        handle->debug_print(ctx, "sx1262: set fs failed.\n");                    /* set fs failed */
        
         return 1;                                                           /* return error */
     }
@@ -1608,8 +1630,9 @@ uint8_t sx1262_set_frequency_synthesis(sx1262_handle_t *handle)
  *            - 4 chip is busy
  * @note      0x000000 means timeout disable, tx single mode
  */
-uint8_t sx1262_set_tx(sx1262_handle_t *handle, uint32_t timeout)
+uint8_t sx1262_set_tx(lora_if_ctx_t *ctx, uint32_t timeout)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[3];
     
@@ -1622,10 +1645,10 @@ uint8_t sx1262_set_tx(sx1262_handle_t *handle, uint32_t timeout)
         return 3;                                                                   /* return error */
     }
 
-    res = a_sx1262_check_busy(handle);                                              /* check busy */
+    res = a_sx1262_check_busy(ctx);                                              /* check busy */
     if (res != 0)                                                                   /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                             /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                             /* chip is busy */
        
         return 4;                                                                   /* return error */
     }
@@ -1633,10 +1656,10 @@ uint8_t sx1262_set_tx(sx1262_handle_t *handle, uint32_t timeout)
     buf[0] = (timeout >> 16) & 0xFF;                                                /* bit 23 : 16 */
     buf[1] = (timeout >> 8) & 0xFF;                                                 /* bit 15 : 8 */
     buf[2] = (timeout >> 0) & 0xFF;                                                 /* bit 7 : 0 */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_SET_TX, (uint8_t *)buf, 3);     /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_SET_TX, (uint8_t *)buf, 3);     /* write command */
     if (res != 0)                                                                   /* check result */
     {
-        handle->debug_print("sx1262: set tx failed.\n");                            /* set tx failed */
+        handle->debug_print(ctx, "sx1262: set tx failed.\n");                            /* set tx failed */
        
         return 1;                                                                   /* return error */
     }
@@ -1657,8 +1680,9 @@ uint8_t sx1262_set_tx(sx1262_handle_t *handle, uint32_t timeout)
  * @note      0x000000 means timeout disable, rx single mode
  *            0xFFFFFF means rx continuous mode
  */
-uint8_t sx1262_set_rx(sx1262_handle_t *handle, uint32_t timeout)
+uint8_t sx1262_set_rx(lora_if_ctx_t *ctx, uint32_t timeout)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[3];
     
@@ -1671,10 +1695,10 @@ uint8_t sx1262_set_rx(sx1262_handle_t *handle, uint32_t timeout)
         return 3;                                                                   /* return error */
     }
 
-    res = a_sx1262_check_busy(handle);                                              /* check busy */
+    res = a_sx1262_check_busy(ctx);                                              /* check busy */
     if (res != 0)                                                                   /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                             /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                             /* chip is busy */
        
         return 4;                                                                   /* return error */
     }
@@ -1682,10 +1706,10 @@ uint8_t sx1262_set_rx(sx1262_handle_t *handle, uint32_t timeout)
     buf[0] = (timeout >> 16) & 0xFF;                                                /* bit 23 : 16 */
     buf[1] = (timeout >> 8) & 0xFF;                                                 /* bit 15 : 8 */
     buf[2] = (timeout >> 0) & 0xFF;                                                 /* bit 7 : 0 */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_SET_RX, (uint8_t *)buf, 3);     /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_SET_RX, (uint8_t *)buf, 3);     /* write command */
     if (res != 0)                                                                   /* check result */
     {
-        handle->debug_print("sx1262: set rx failed.\n");                            /* set rx failed */
+        handle->debug_print(ctx, "sx1262: set rx failed.\n");                            /* set rx failed */
        
         return 1;                                                                   /* return error */
     }
@@ -1704,8 +1728,9 @@ uint8_t sx1262_set_rx(sx1262_handle_t *handle, uint32_t timeout)
  *             - 3 handle is not initialized
  * @note       none
  */
-uint8_t sx1262_timeout_convert_to_register(sx1262_handle_t *handle, double us, uint32_t *reg)
+uint8_t sx1262_timeout_convert_to_register(lora_if_ctx_t *ctx, double us, uint32_t *reg)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     if (handle == NULL)                    /* check handle */
     {
         return 2;                          /* return error */
@@ -1731,8 +1756,9 @@ uint8_t sx1262_timeout_convert_to_register(sx1262_handle_t *handle, double us, u
  *             - 3 handle is not initialized
  * @note       none
  */
-uint8_t sx1262_timeout_convert_to_data(sx1262_handle_t *handle, uint32_t reg, double *us)
+uint8_t sx1262_timeout_convert_to_data(lora_if_ctx_t *ctx, uint32_t reg, double *us)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     if (handle == NULL)                  /* check handle */
     {
         return 2;                        /* return error */
@@ -1759,8 +1785,9 @@ uint8_t sx1262_timeout_convert_to_data(sx1262_handle_t *handle, uint32_t reg, do
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_stop_timer_on_preamble(sx1262_handle_t *handle, sx1262_bool_t enable)
+uint8_t sx1262_set_stop_timer_on_preamble(lora_if_ctx_t *ctx, sx1262_bool_t enable)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t prev;
     
@@ -1773,19 +1800,19 @@ uint8_t sx1262_set_stop_timer_on_preamble(sx1262_handle_t *handle, sx1262_bool_t
         return 3;                                                                                       /* return error */
     }
 
-    res = a_sx1262_check_busy(handle);                                                                  /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                  /* check busy */
     if (res != 0)                                                                                       /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                 /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                 /* chip is busy */
        
         return 4;                                                                                       /* return error */
     }
     
     prev = enable;                                                                                      /* set param */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_STOP_TIMER_ON_PREAMBLE, (uint8_t *)&prev, 1);       /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_STOP_TIMER_ON_PREAMBLE, (uint8_t *)&prev, 1);       /* write command */
     if (res != 0)                                                                                       /* check result */
     {
-        handle->debug_print("sx1262: set stop timer on preamble failed.\n");                            /* set stop timer on preamble failed */
+        handle->debug_print(ctx, "sx1262: set stop timer on preamble failed.\n");                            /* set stop timer on preamble failed */
        
         return 1;                                                                                       /* return error */
     }
@@ -1806,8 +1833,9 @@ uint8_t sx1262_set_stop_timer_on_preamble(sx1262_handle_t *handle, sx1262_bool_t
  *            - 4 chip is busy
  * @note      t_preamble + t_header <= 2 * rx_period + sleep_period
  */
-uint8_t sx1262_set_rx_duty_cycle(sx1262_handle_t *handle, uint32_t rx_period, uint32_t sleep_period)
+uint8_t sx1262_set_rx_duty_cycle(lora_if_ctx_t *ctx, uint32_t rx_period, uint32_t sleep_period)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[6];
     
@@ -1820,10 +1848,10 @@ uint8_t sx1262_set_rx_duty_cycle(sx1262_handle_t *handle, uint32_t rx_period, ui
         return 3;                                                                              /* return error */
     }
 
-    res = a_sx1262_check_busy(handle);                                                         /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                         /* check busy */
     if (res != 0)                                                                              /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                        /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                        /* chip is busy */
        
         return 4;                                                                              /* return error */
     }
@@ -1834,10 +1862,10 @@ uint8_t sx1262_set_rx_duty_cycle(sx1262_handle_t *handle, uint32_t rx_period, ui
     buf[3] = (sleep_period >> 16) & 0xFF;                                                      /* bit 23 : 16 */
     buf[4] = (sleep_period >> 8) & 0xFF;                                                       /* bit 15 : 8 */
     buf[5] = (sleep_period >> 0) & 0xFF;                                                       /* bit 7 : 0 */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_SET_RX_DUTY_CYCLE, (uint8_t *)buf, 6);     /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_SET_RX_DUTY_CYCLE, (uint8_t *)buf, 6);     /* write command */
     if (res != 0)                                                                              /* check result */
     {
-        handle->debug_print("sx1262: set rx duty cycle failed.\n");                            /* set rx duty cycle failed */
+        handle->debug_print(ctx, "sx1262: set rx duty cycle failed.\n");                            /* set rx duty cycle failed */
        
         return 1;                                                                              /* return error */
     }
@@ -1856,8 +1884,9 @@ uint8_t sx1262_set_rx_duty_cycle(sx1262_handle_t *handle, uint32_t rx_period, ui
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_cad(sx1262_handle_t *handle)
+uint8_t sx1262_set_cad(lora_if_ctx_t *ctx)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                      /* check handle */
@@ -1869,18 +1898,18 @@ uint8_t sx1262_set_cad(sx1262_handle_t *handle)
         return 3;                                                            /* return error */
     }
 
-    res = a_sx1262_check_busy(handle);                                       /* check busy */
+    res = a_sx1262_check_busy(ctx);                                       /* check busy */
     if (res != 0)                                                            /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                      /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                      /* chip is busy */
        
         return 4;                                                            /* return error */
     }
     
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_SET_CAD, NULL, 0);       /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_SET_CAD, NULL, 0);       /* write command */
     if (res != 0)                                                            /* check result */
     {
-        handle->debug_print("sx1262: set cad failed.\n");                    /* set cad failed */
+        handle->debug_print(ctx, "sx1262: set cad failed.\n");                    /* set cad failed */
        
         return 1;                                                            /* return error */
     }
@@ -1899,8 +1928,9 @@ uint8_t sx1262_set_cad(sx1262_handle_t *handle)
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_tx_continuous_wave(sx1262_handle_t *handle)
+uint8_t sx1262_set_tx_continuous_wave(lora_if_ctx_t *ctx)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                      /* check handle */
@@ -1912,18 +1942,18 @@ uint8_t sx1262_set_tx_continuous_wave(sx1262_handle_t *handle)
         return 3;                                                                            /* return error */
     }
 
-    res = a_sx1262_check_busy(handle);                                                       /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                       /* check busy */
     if (res != 0)                                                                            /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                      /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                      /* chip is busy */
        
         return 4;                                                                            /* return error */
     }
     
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_SET_TX_CONTINUOUS_WAVE, NULL, 0);        /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_SET_TX_CONTINUOUS_WAVE, NULL, 0);        /* write command */
     if (res != 0)                                                                            /* check result */
     {
-        handle->debug_print("sx1262: set tx continuous wave failed.\n");                     /* set tx continuous wave failed */
+        handle->debug_print(ctx, "sx1262: set tx continuous wave failed.\n");                     /* set tx continuous wave failed */
        
         return 1;                                                                            /* return error */
     }
@@ -1942,8 +1972,9 @@ uint8_t sx1262_set_tx_continuous_wave(sx1262_handle_t *handle)
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_tx_infinite_preamble(sx1262_handle_t *handle)
+uint8_t sx1262_set_tx_infinite_preamble(lora_if_ctx_t *ctx)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                        /* check handle */
@@ -1955,18 +1986,18 @@ uint8_t sx1262_set_tx_infinite_preamble(sx1262_handle_t *handle)
         return 3;                                                                              /* return error */
     }
 
-    res = a_sx1262_check_busy(handle);                                                         /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                         /* check busy */
     if (res != 0)                                                                              /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                        /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                        /* chip is busy */
        
         return 4;                                                                              /* return error */
     }
     
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_SET_TX_INFINITE_PREAMBLE, NULL, 0);        /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_SET_TX_INFINITE_PREAMBLE, NULL, 0);        /* write command */
     if (res != 0)                                                                              /* check result */
     {
-        handle->debug_print("sx1262: set tx infinite preamble failed.\n");                     /* set tx infinite preamble failed */
+        handle->debug_print(ctx, "sx1262: set tx infinite preamble failed.\n");                     /* set tx infinite preamble failed */
        
         return 1;                                                                              /* return error */
     }
@@ -1986,8 +2017,9 @@ uint8_t sx1262_set_tx_infinite_preamble(sx1262_handle_t *handle)
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_regulator_mode(sx1262_handle_t *handle, sx1262_regulator_mode_t mode)
+uint8_t sx1262_set_regulator_mode(lora_if_ctx_t *ctx, sx1262_regulator_mode_t mode)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t prev;
     
@@ -2000,19 +2032,19 @@ uint8_t sx1262_set_regulator_mode(sx1262_handle_t *handle, sx1262_regulator_mode
         return 3;                                                                                   /* return error */
     }
 
-    res = a_sx1262_check_busy(handle);                                                              /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                              /* check busy */
     if (res != 0)                                                                                   /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                             /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                             /* chip is busy */
        
         return 4;                                                                                   /* return error */
     }
     
     prev = mode;                                                                                    /* set param */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_SET_REGULATOR_MODE, (uint8_t *)&prev, 1);       /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_SET_REGULATOR_MODE, (uint8_t *)&prev, 1);       /* write command */
     if (res != 0)                                                                                   /* check result */
     {
-        handle->debug_print("sx1262: set regulator mode failed.\n");                                /* set regulator mode failed */
+        handle->debug_print(ctx, "sx1262: set regulator mode failed.\n");                                /* set regulator mode failed */
        
         return 1;                                                                                   /* return error */
     }
@@ -2032,8 +2064,9 @@ uint8_t sx1262_set_regulator_mode(sx1262_handle_t *handle, sx1262_regulator_mode
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_calibration(sx1262_handle_t *handle, uint8_t settings)
+uint8_t sx1262_set_calibration(lora_if_ctx_t *ctx, uint8_t settings)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t prev;
     
@@ -2046,19 +2079,19 @@ uint8_t sx1262_set_calibration(sx1262_handle_t *handle, uint8_t settings)
         return 3;                                                                              /* return error */
     }
 
-    res = a_sx1262_check_busy(handle);                                                         /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                         /* check busy */
     if (res != 0)                                                                              /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                        /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                        /* chip is busy */
        
         return 4;                                                                              /* return error */
     }
     
     prev = settings;                                                                           /* set param */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_SET_CALIBRATE, (uint8_t *)&prev, 1);       /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_SET_CALIBRATE, (uint8_t *)&prev, 1);       /* write command */
     if (res != 0)                                                                              /* check result */
     {
-        handle->debug_print("sx1262: set calibration failed.\n");                              /* set calibration failed */
+        handle->debug_print(ctx, "sx1262: set calibration failed.\n");                              /* set calibration failed */
        
         return 1;                                                                              /* return error */
     }
@@ -2079,8 +2112,9 @@ uint8_t sx1262_set_calibration(sx1262_handle_t *handle, uint8_t settings)
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_calibration_image(sx1262_handle_t *handle, uint8_t freq1, uint8_t freq2)
+uint8_t sx1262_set_calibration_image(lora_if_ctx_t *ctx, uint8_t freq1, uint8_t freq2)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[2];
     
@@ -2093,20 +2127,20 @@ uint8_t sx1262_set_calibration_image(sx1262_handle_t *handle, uint8_t freq1, uin
         return 3;                                                                                  /* return error */
     }
 
-    res = a_sx1262_check_busy(handle);                                                             /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                             /* check busy */
     if (res != 0)                                                                                  /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                            /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                            /* chip is busy */
        
         return 4;                                                                                  /* return error */
     }
     
     buf[0] = freq1;                                                                                /* set param */
     buf[1] = freq2;                                                                                /* set param */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_SET_CALIBRATE_IMAGE, (uint8_t *)buf, 2);       /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_SET_CALIBRATE_IMAGE, (uint8_t *)buf, 2);       /* write command */
     if (res != 0)                                                                                  /* check result */
     {
-        handle->debug_print("sx1262: set calibration image failed.\n");                            /* set calibration image failed */
+        handle->debug_print(ctx, "sx1262: set calibration image failed.\n");                            /* set calibration image failed */
        
         return 1;                                                                                  /* return error */
     }
@@ -2127,8 +2161,9 @@ uint8_t sx1262_set_calibration_image(sx1262_handle_t *handle, uint8_t freq1, uin
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_pa_config(sx1262_handle_t *handle, uint8_t pa_duty_cycle, uint8_t hp_max)
+uint8_t sx1262_set_pa_config(lora_if_ctx_t *ctx, uint8_t pa_duty_cycle, uint8_t hp_max)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[4];
     
@@ -2141,10 +2176,10 @@ uint8_t sx1262_set_pa_config(sx1262_handle_t *handle, uint8_t pa_duty_cycle, uin
         return 3;                                                                            /* return error */
     }
 
-    res = a_sx1262_check_busy(handle);                                                       /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                       /* check busy */
     if (res != 0)                                                                            /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                      /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                      /* chip is busy */
        
         return 4;                                                                            /* return error */
     }
@@ -2153,10 +2188,10 @@ uint8_t sx1262_set_pa_config(sx1262_handle_t *handle, uint8_t pa_duty_cycle, uin
     buf[1] = hp_max;                                                                         /* set param */
     buf[2] = 0x00;                                                                           /* set param */
     buf[3] = 0x01;                                                                           /* set param */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_SET_PA_CONFIG, (uint8_t *)buf, 4);       /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_SET_PA_CONFIG, (uint8_t *)buf, 4);       /* write command */
     if (res != 0)                                                                            /* check result */
     {
-        handle->debug_print("sx1262: set pa config failed.\n");                              /* set pa config failed */
+        handle->debug_print(ctx, "sx1262: set pa config failed.\n");                              /* set pa config failed */
        
         return 1;                                                                            /* return error */
     }
@@ -2176,8 +2211,9 @@ uint8_t sx1262_set_pa_config(sx1262_handle_t *handle, uint8_t pa_duty_cycle, uin
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_rx_tx_fallback_mode(sx1262_handle_t *handle, sx1262_rx_tx_fallback_mode_t mode)
+uint8_t sx1262_set_rx_tx_fallback_mode(lora_if_ctx_t *ctx, sx1262_rx_tx_fallback_mode_t mode)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t prev;
     
@@ -2190,19 +2226,19 @@ uint8_t sx1262_set_rx_tx_fallback_mode(sx1262_handle_t *handle, sx1262_rx_tx_fal
         return 3;                                                                                        /* return error */
     }
 
-    res = a_sx1262_check_busy(handle);                                                                   /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                   /* check busy */
     if (res != 0)                                                                                        /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                  /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                  /* chip is busy */
        
         return 4;                                                                                        /* return error */
     }
     
     prev = mode;                                                                                         /* set param */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_SET_RX_TX_FALLBACK_MODE, (uint8_t *)&prev, 1);       /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_SET_RX_TX_FALLBACK_MODE, (uint8_t *)&prev, 1);       /* write command */
     if (res != 0)                                                                                        /* check result */
     {
-        handle->debug_print("sx1262: set rx tx fallback mode failed.\n");                                /* set rx tx fallback mode failed */
+        handle->debug_print(ctx, "sx1262: set rx tx fallback mode failed.\n");                                /* set rx tx fallback mode failed */
        
         return 1;                                                                                        /* return error */
     }
@@ -2225,9 +2261,10 @@ uint8_t sx1262_set_rx_tx_fallback_mode(sx1262_handle_t *handle, sx1262_rx_tx_fal
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_dio_irq_params(sx1262_handle_t *handle, uint16_t irq_mask, uint16_t dio1_mask,
+uint8_t sx1262_set_dio_irq_params(lora_if_ctx_t *ctx, uint16_t irq_mask, uint16_t dio1_mask,
                                   uint16_t dio2_mask, uint16_t dio3_mask)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[8];
     
@@ -2240,10 +2277,10 @@ uint8_t sx1262_set_dio_irq_params(sx1262_handle_t *handle, uint16_t irq_mask, ui
         return 3;                                                                                 /* return error */
     }
 
-    res = a_sx1262_check_busy(handle);                                                            /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                            /* check busy */
     if (res != 0)                                                                                 /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                           /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                           /* chip is busy */
        
         return 4;                                                                                 /* return error */
     }
@@ -2257,10 +2294,10 @@ uint8_t sx1262_set_dio_irq_params(sx1262_handle_t *handle, uint16_t irq_mask, ui
     buf[6] = (dio3_mask >> 8) & 0xFF;                                                             /* set param */
     buf[7] = (dio3_mask >> 0) & 0xFF;                                                             /* set param */
     
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_SET_DIO_IRQ_PARAMS, (uint8_t *)buf, 8);       /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_SET_DIO_IRQ_PARAMS, (uint8_t *)buf, 8);       /* write command */
     if (res != 0)                                                                                 /* check result */
     {
-        handle->debug_print("sx1262: set dio irq params failed.\n");                              /* set dio irq params failed */
+        handle->debug_print(ctx, "sx1262: set dio irq params failed.\n");                              /* set dio irq params failed */
        
         return 1;                                                                                 /* return error */
     }
@@ -2280,8 +2317,9 @@ uint8_t sx1262_set_dio_irq_params(sx1262_handle_t *handle, uint16_t irq_mask, ui
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_irq_status(sx1262_handle_t *handle, uint16_t *status)
+uint8_t sx1262_get_irq_status(lora_if_ctx_t *ctx, uint16_t *status)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[3];
     
@@ -2294,18 +2332,18 @@ uint8_t sx1262_get_irq_status(sx1262_handle_t *handle, uint16_t *status)
         return 3;                                                                            /* return error */
     }
 
-    res = a_sx1262_check_busy(handle);                                                       /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                       /* check busy */
     if (res != 0)                                                                            /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                      /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                      /* chip is busy */
        
         return 4;                                                                            /* return error */
     }
     
-    res = a_sx1262_spi_read(handle, SX1262_COMMAND_GET_IRQ_STATUS, (uint8_t *)buf, 3);       /* read command */
+    res = a_sx1262_spi_read(ctx, SX1262_COMMAND_GET_IRQ_STATUS, (uint8_t *)buf, 3);       /* read command */
     if (res != 0)                                                                            /* check result */
     {
-        handle->debug_print("sx1262: get irq status failed.\n");                             /* get irq status failed */
+        handle->debug_print(ctx, "sx1262: get irq status failed.\n");                             /* get irq status failed */
        
         return 1;                                                                            /* return error */
     }
@@ -2326,8 +2364,9 @@ uint8_t sx1262_get_irq_status(sx1262_handle_t *handle, uint16_t *status)
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_clear_irq_status(sx1262_handle_t *handle, uint16_t clear_irq_param)
+uint8_t sx1262_clear_irq_status(lora_if_ctx_t *ctx, uint16_t clear_irq_param)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[2];
     
@@ -2340,20 +2379,20 @@ uint8_t sx1262_clear_irq_status(sx1262_handle_t *handle, uint16_t clear_irq_para
         return 3;                                                                               /* return error */
     }
 
-    res = a_sx1262_check_busy(handle);                                                          /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                          /* check busy */
     if (res != 0)                                                                               /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                         /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                         /* chip is busy */
        
         return 4;                                                                               /* return error */
     }
     
     buf[0] = (clear_irq_param >> 8) & 0xFF;                                                     /* set param */
     buf[1] = (clear_irq_param >> 0) & 0xFF;                                                     /* set param */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_CLEAR_IRQ_STATUS, (uint8_t *)buf, 2);       /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_CLEAR_IRQ_STATUS, (uint8_t *)buf, 2);       /* write command */
     if (res != 0)                                                                               /* check result */
     {
-        handle->debug_print("sx1262: clear irq status failed.\n");                              /* clear irq status failed */
+        handle->debug_print(ctx, "sx1262: clear irq status failed.\n");                              /* clear irq status failed */
        
         return 1;                                                                               /* return error */
     }
@@ -2373,8 +2412,9 @@ uint8_t sx1262_clear_irq_status(sx1262_handle_t *handle, uint16_t clear_irq_para
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_dio2_as_rf_switch_ctrl(sx1262_handle_t *handle, sx1262_bool_t enable)
+uint8_t sx1262_set_dio2_as_rf_switch_ctrl(lora_if_ctx_t *ctx, sx1262_bool_t enable)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t prev;
     
@@ -2387,19 +2427,19 @@ uint8_t sx1262_set_dio2_as_rf_switch_ctrl(sx1262_handle_t *handle, sx1262_bool_t
         return 3;                                                                                           /* return error */
     }
 
-    res = a_sx1262_check_busy(handle);                                                                      /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                      /* check busy */
     if (res != 0)                                                                                           /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                     /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                     /* chip is busy */
        
         return 4;                                                                                           /* return error */
     }
     
     prev = enable;                                                                                          /* set param */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_SET_DIO2_AS_RF_SWITCH_CTRL, (uint8_t *)&prev, 1);       /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_SET_DIO2_AS_RF_SWITCH_CTRL, (uint8_t *)&prev, 1);       /* write command */
     if (res != 0)                                                                                           /* check result */
     {
-        handle->debug_print("sx1262: set dio2 as rf switch ctrl failed.\n");                                /* set dio2 as rf switch ctrl failed */
+        handle->debug_print(ctx, "sx1262: set dio2 as rf switch ctrl failed.\n");                                /* set dio2 as rf switch ctrl failed */
        
         return 1;                                                                                           /* return error */
     }
@@ -2420,8 +2460,9 @@ uint8_t sx1262_set_dio2_as_rf_switch_ctrl(sx1262_handle_t *handle, sx1262_bool_t
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_dio3_as_tcxo_ctrl(sx1262_handle_t *handle, sx1262_tcxo_voltage_t voltage, uint32_t delay)
+uint8_t sx1262_set_dio3_as_tcxo_ctrl(lora_if_ctx_t *ctx, sx1262_tcxo_voltage_t voltage, uint32_t delay)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[4];
     
@@ -2434,10 +2475,10 @@ uint8_t sx1262_set_dio3_as_tcxo_ctrl(sx1262_handle_t *handle, sx1262_tcxo_voltag
         return 3;                                                                                    /* return error */
     }
 
-    res = a_sx1262_check_busy(handle);                                                               /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                               /* check busy */
     if (res != 0)                                                                                    /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                              /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                              /* chip is busy */
        
         return 4;                                                                                    /* return error */
     }
@@ -2446,10 +2487,10 @@ uint8_t sx1262_set_dio3_as_tcxo_ctrl(sx1262_handle_t *handle, sx1262_tcxo_voltag
     buf[1] = (delay >> 16) & 0xFF;                                                                   /* set param */
     buf[2] = (delay >> 8) & 0xFF;                                                                    /* set param */
     buf[3] = (delay >> 0) & 0xFF;                                                                    /* set param */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_SET_DIO3_AS_TCXO_CTRL, (uint8_t *)buf, 4);       /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_SET_DIO3_AS_TCXO_CTRL, (uint8_t *)buf, 4);       /* write command */
     if (res != 0)                                                                                    /* check result */
     {
-        handle->debug_print("sx1262: set dio3 as tcxo ctrl status failed.\n");                       /* set dio3 as tcxo ctrl status failed */
+        handle->debug_print(ctx, "sx1262: set dio3 as tcxo ctrl status failed.\n");                       /* set dio3 as tcxo ctrl status failed */
        
         return 1;                                                                                    /* return error */
     }
@@ -2468,8 +2509,9 @@ uint8_t sx1262_set_dio3_as_tcxo_ctrl(sx1262_handle_t *handle, sx1262_tcxo_voltag
  *             - 3 handle is not initialized
  * @note       none
  */
-uint8_t sx1262_frequency_convert_to_register(sx1262_handle_t *handle, uint32_t freq, uint32_t *reg)
+uint8_t sx1262_frequency_convert_to_register(lora_if_ctx_t *ctx, uint32_t freq, uint32_t *reg)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     if (handle == NULL)                                                           /* check handle */
     {
         return 2;                                                                 /* return error */
@@ -2495,8 +2537,9 @@ uint8_t sx1262_frequency_convert_to_register(sx1262_handle_t *handle, uint32_t f
  *             - 3 handle is not initialized
  * @note       none
  */
-uint8_t sx1262_frequency_convert_to_data(sx1262_handle_t *handle, uint32_t reg, uint32_t *freq)
+uint8_t sx1262_frequency_convert_to_data(lora_if_ctx_t *ctx, uint32_t reg, uint32_t *freq)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     if (handle == NULL)                                                           /* check handle */
     {
         return 2;                                                                 /* return error */
@@ -2523,8 +2566,9 @@ uint8_t sx1262_frequency_convert_to_data(sx1262_handle_t *handle, uint32_t reg, 
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_rf_frequency(sx1262_handle_t *handle, uint32_t reg)
+uint8_t sx1262_set_rf_frequency(lora_if_ctx_t *ctx, uint32_t reg)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[4];
     
@@ -2537,10 +2581,10 @@ uint8_t sx1262_set_rf_frequency(sx1262_handle_t *handle, uint32_t reg)
         return 3;                                                                               /* return error */
     }
 
-    res = a_sx1262_check_busy(handle);                                                          /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                          /* check busy */
     if (res != 0)                                                                               /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                         /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                         /* chip is busy */
        
         return 4;                                                                               /* return error */
     }
@@ -2549,10 +2593,10 @@ uint8_t sx1262_set_rf_frequency(sx1262_handle_t *handle, uint32_t reg)
     buf[1] = (reg >> 16) & 0xFF;                                                                /* set param */
     buf[2] = (reg >> 8) & 0xFF;                                                                 /* set param */
     buf[3] = (reg >> 0) & 0xFF;                                                                 /* set param */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_SET_RF_FREQUENCY, (uint8_t *)buf, 4);       /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_SET_RF_FREQUENCY, (uint8_t *)buf, 4);       /* write command */
     if (res != 0)                                                                               /* check result */
     {
-        handle->debug_print("sx1262: set rf frequency failed.\n");                              /* set rf frequency failed */
+        handle->debug_print(ctx, "sx1262: set rf frequency failed.\n");                              /* set rf frequency failed */
        
         return 1;                                                                               /* return error */
     }
@@ -2572,8 +2616,9 @@ uint8_t sx1262_set_rf_frequency(sx1262_handle_t *handle, uint32_t reg)
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_packet_type(sx1262_handle_t *handle, sx1262_packet_type_t type)
+uint8_t sx1262_set_packet_type(lora_if_ctx_t *ctx, sx1262_packet_type_t type)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t prev;
     
@@ -2586,19 +2631,19 @@ uint8_t sx1262_set_packet_type(sx1262_handle_t *handle, sx1262_packet_type_t typ
         return 3;                                                                                /* return error */
     }
 
-    res = a_sx1262_check_busy(handle);                                                           /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                           /* check busy */
     if (res != 0)                                                                                /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                          /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                          /* chip is busy */
        
         return 4;                                                                                /* return error */
     }
     
     prev = type;                                                                                 /* set param */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_SET_PACKET_TYPE, (uint8_t *)&prev, 1);       /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_SET_PACKET_TYPE, (uint8_t *)&prev, 1);       /* write command */
     if (res != 0)                                                                                /* check result */
     {
-        handle->debug_print("sx1262: set packet type failed.\n");                                /* set packet type failed */
+        handle->debug_print(ctx, "sx1262: set packet type failed.\n");                                /* set packet type failed */
        
         return 1;                                                                                /* return error */
     }
@@ -2618,8 +2663,9 @@ uint8_t sx1262_set_packet_type(sx1262_handle_t *handle, sx1262_packet_type_t typ
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_packet_type(sx1262_handle_t *handle, sx1262_packet_type_t *type)
+uint8_t sx1262_get_packet_type(lora_if_ctx_t *ctx, sx1262_packet_type_t *type)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[2];
     
@@ -2632,18 +2678,18 @@ uint8_t sx1262_get_packet_type(sx1262_handle_t *handle, sx1262_packet_type_t *ty
         return 3;                                                                             /* return error */
     }
 
-    res = a_sx1262_check_busy(handle);                                                        /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                        /* check busy */
     if (res != 0)                                                                             /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                       /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                       /* chip is busy */
        
         return 4;                                                                             /* return error */
     }
     
-    res = a_sx1262_spi_read(handle, SX1262_COMMAND_GET_PACKET_TYPE, (uint8_t *)buf, 2);       /* write command */
+    res = a_sx1262_spi_read(ctx, SX1262_COMMAND_GET_PACKET_TYPE, (uint8_t *)buf, 2);       /* write command */
     if (res != 0)                                                                             /* check result */
     {
-        handle->debug_print("sx1262: get packet type failed.\n");                             /* get packet type failed */
+        handle->debug_print(ctx, "sx1262: get packet type failed.\n");                             /* get packet type failed */
        
         return 1;                                                                             /* return error */
     }
@@ -2665,8 +2711,9 @@ uint8_t sx1262_get_packet_type(sx1262_handle_t *handle, sx1262_packet_type_t *ty
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_tx_params(sx1262_handle_t *handle, int8_t dbm, sx1262_ramp_time_t t)
+uint8_t sx1262_set_tx_params(lora_if_ctx_t *ctx, int8_t dbm, sx1262_ramp_time_t t)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[2];
     
@@ -2679,20 +2726,20 @@ uint8_t sx1262_set_tx_params(sx1262_handle_t *handle, int8_t dbm, sx1262_ramp_ti
         return 3;                                                                            /* return error */
     }
 
-    res = a_sx1262_check_busy(handle);                                                       /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                       /* check busy */
     if (res != 0)                                                                            /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                      /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                      /* chip is busy */
        
         return 4;                                                                            /* return error */
     }
     
     buf[0] = dbm;                                                                            /* set param */
     buf[1] = t;                                                                              /* set param */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_SET_TX_PARAMS, (uint8_t *)buf, 2);       /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_SET_TX_PARAMS, (uint8_t *)buf, 2);       /* write command */
     if (res != 0)                                                                            /* check result */
     {
-        handle->debug_print("sx1262: set tx params failed.\n");                              /* set tx params failed */
+        handle->debug_print(ctx, "sx1262: set tx params failed.\n");                              /* set tx params failed */
        
         return 1;                                                                            /* return error */
     }
@@ -2715,9 +2762,10 @@ uint8_t sx1262_set_tx_params(sx1262_handle_t *handle, int8_t dbm, sx1262_ramp_ti
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_gfsk_modulation_params(sx1262_handle_t *handle, uint32_t br, sx1262_gfsk_pulse_shape_t shape, 
+uint8_t sx1262_set_gfsk_modulation_params(lora_if_ctx_t *ctx, uint32_t br, sx1262_gfsk_pulse_shape_t shape, 
                                           sx1262_gfsk_bandwidth_t bw, uint32_t fdev)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[8];
     
@@ -2730,10 +2778,10 @@ uint8_t sx1262_set_gfsk_modulation_params(sx1262_handle_t *handle, uint32_t br, 
         return 3;                                                                                    /* return error */
     }
 
-    res = a_sx1262_check_busy(handle);                                                               /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                               /* check busy */
     if (res != 0)                                                                                    /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                              /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                              /* chip is busy */
        
         return 4;                                                                                    /* return error */
     }
@@ -2746,10 +2794,10 @@ uint8_t sx1262_set_gfsk_modulation_params(sx1262_handle_t *handle, uint32_t br, 
     buf[5] = (fdev >> 16) & 0xFF;                                                                    /* set param */
     buf[6] = (fdev >> 8) & 0xFF;                                                                     /* set param */
     buf[7] = (fdev >> 0) & 0xFF;                                                                     /* set param */ 
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_SET_MODULATION_PARAMS, (uint8_t *)buf, 8);       /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_SET_MODULATION_PARAMS, (uint8_t *)buf, 8);       /* write command */
     if (res != 0)                                                                                    /* check result */
     {
-        handle->debug_print("sx1262: set gfsk modulation params failed.\n");                         /* set gfsk modulation params failed */
+        handle->debug_print(ctx, "sx1262: set gfsk modulation params failed.\n");                         /* set gfsk modulation params failed */
        
         return 1;                                                                                    /* return error */
     }
@@ -2768,8 +2816,9 @@ uint8_t sx1262_set_gfsk_modulation_params(sx1262_handle_t *handle, uint32_t br, 
  *             - 3 handle is not initialized
  * @note       none
  */
-uint8_t sx1262_gfsk_bit_rate_convert_to_register(sx1262_handle_t *handle, uint32_t br, uint32_t *reg)
+uint8_t sx1262_gfsk_bit_rate_convert_to_register(lora_if_ctx_t *ctx, uint32_t br, uint32_t *reg)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     if (handle == NULL)                                             /* check handle */
     {
         return 2;                                                   /* return error */
@@ -2795,8 +2844,9 @@ uint8_t sx1262_gfsk_bit_rate_convert_to_register(sx1262_handle_t *handle, uint32
  *             - 3 handle is not initialized
  * @note       none
  */
-uint8_t sx1262_gfsk_bit_rate_convert_to_data(sx1262_handle_t *handle, uint32_t reg, uint32_t *br)
+uint8_t sx1262_gfsk_bit_rate_convert_to_data(lora_if_ctx_t *ctx, uint32_t reg, uint32_t *br)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     if (handle == NULL)                                          /* check handle */
     {
         return 2;                                                /* return error */
@@ -2822,8 +2872,9 @@ uint8_t sx1262_gfsk_bit_rate_convert_to_data(sx1262_handle_t *handle, uint32_t r
  *             - 3 handle is not initialized
  * @note       none
  */
-uint8_t sx1262_gfsk_frequency_deviation_convert_to_register(sx1262_handle_t *handle, uint32_t freq, uint32_t *reg)
+uint8_t sx1262_gfsk_frequency_deviation_convert_to_register(lora_if_ctx_t *ctx, uint32_t freq, uint32_t *reg)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     if (handle == NULL)                                                           /* check handle */
     {
         return 2;                                                                 /* return error */
@@ -2849,8 +2900,9 @@ uint8_t sx1262_gfsk_frequency_deviation_convert_to_register(sx1262_handle_t *han
  *             - 3 handle is not initialized
  * @note       none
  */
-uint8_t sx1262_gfsk_frequency_deviation_convert_to_data(sx1262_handle_t *handle, uint32_t reg, uint32_t *freq)
+uint8_t sx1262_gfsk_frequency_deviation_convert_to_data(lora_if_ctx_t *ctx, uint32_t reg, uint32_t *freq)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     if (handle == NULL)                                                           /* check handle */
     {
         return 2;                                                                 /* return error */
@@ -2880,9 +2932,10 @@ uint8_t sx1262_gfsk_frequency_deviation_convert_to_data(sx1262_handle_t *handle,
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_lora_modulation_params(sx1262_handle_t *handle, sx1262_lora_sf_t sf, sx1262_lora_bandwidth_t bw, 
+uint8_t sx1262_set_lora_modulation_params(lora_if_ctx_t *ctx, sx1262_lora_sf_t sf, sx1262_lora_bandwidth_t bw, 
                                           sx1262_lora_cr_t cr, sx1262_bool_t low_data_rate_optimize_enable)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[4];
     
@@ -2895,10 +2948,10 @@ uint8_t sx1262_set_lora_modulation_params(sx1262_handle_t *handle, sx1262_lora_s
         return 3;                                                                                    /* return error */
     }
 
-    res = a_sx1262_check_busy(handle);                                                               /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                               /* check busy */
     if (res != 0)                                                                                    /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                              /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                              /* chip is busy */
        
         return 4;                                                                                    /* return error */
     }
@@ -2907,10 +2960,10 @@ uint8_t sx1262_set_lora_modulation_params(sx1262_handle_t *handle, sx1262_lora_s
     buf[1] = bw;                                                                                     /* set param */
     buf[2] = cr;                                                                                     /* set param */
     buf[3] = low_data_rate_optimize_enable;                                                          /* set param */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_SET_MODULATION_PARAMS, (uint8_t *)buf, 4);       /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_SET_MODULATION_PARAMS, (uint8_t *)buf, 4);       /* write command */
     if (res != 0)                                                                                    /* check result */
     {
-        handle->debug_print("sx1262: set lora modulation params failed.\n");                         /* set lora modulation params failed */
+        handle->debug_print(ctx, "sx1262: set lora modulation params failed.\n");                         /* set lora modulation params failed */
        
         return 1;                                                                                    /* return error */
     }
@@ -2938,12 +2991,13 @@ uint8_t sx1262_set_lora_modulation_params(sx1262_handle_t *handle, sx1262_lora_s
  *            - 5 sync word length is over 0x40
  * @note      none
  */
-uint8_t sx1262_set_gfsk_packet_params(sx1262_handle_t *handle, uint16_t preamble_length,
+uint8_t sx1262_set_gfsk_packet_params(lora_if_ctx_t *ctx, uint16_t preamble_length,
                                       sx1262_gfsk_preamble_detector_length_t detector_length,
                                       uint8_t sync_word_length, sx1262_gfsk_addr_filter_t filter,
                                       sx1262_gfsk_packet_type_t packet_type, uint8_t payload_length,
                                       sx1262_gfsk_crc_type_t crc_type, sx1262_bool_t whitening_enable)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[9];
     
@@ -2957,15 +3011,15 @@ uint8_t sx1262_set_gfsk_packet_params(sx1262_handle_t *handle, uint16_t preamble
     }
     if (sync_word_length > 0x40)                                                                     /* check sync word length */
     {
-        handle->debug_print("sx1262: sync word length is over 0x40.\n");                             /* chip is busy */
+        handle->debug_print(ctx, "sx1262: sync word length is over 0x40.\n");                             /* chip is busy */
        
         return 5;                                                                                    /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                               /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                               /* check busy */
     if (res != 0)                                                                                    /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                              /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                              /* chip is busy */
        
         return 4;                                                                                    /* return error */
     }
@@ -2979,10 +3033,10 @@ uint8_t sx1262_set_gfsk_packet_params(sx1262_handle_t *handle, uint16_t preamble
     buf[6] = payload_length;                                                                         /* set param */
     buf[7] = crc_type;                                                                               /* set param */
     buf[8] = whitening_enable;                                                                       /* set param */ 
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_SET_PACKET_PARAMS, (uint8_t *)buf, 9);           /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_SET_PACKET_PARAMS, (uint8_t *)buf, 9);           /* write command */
     if (res != 0)                                                                                    /* check result */
     {
-        handle->debug_print("sx1262: set gfsk modulation params failed.\n");                         /* set gfsk modulation params failed */
+        handle->debug_print(ctx, "sx1262: set gfsk modulation params failed.\n");                         /* set gfsk modulation params failed */
        
         return 1;                                                                                    /* return error */
     }
@@ -3006,10 +3060,11 @@ uint8_t sx1262_set_gfsk_packet_params(sx1262_handle_t *handle, uint16_t preamble
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_lora_packet_params(sx1262_handle_t *handle, uint16_t preamble_length,
+uint8_t sx1262_set_lora_packet_params(lora_if_ctx_t *ctx, uint16_t preamble_length,
                                       sx1262_lora_header_t header_type, uint8_t payload_length,
                                       sx1262_lora_crc_type_t crc_type, sx1262_bool_t invert_iq_enable)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[6];
     
@@ -3022,10 +3077,10 @@ uint8_t sx1262_set_lora_packet_params(sx1262_handle_t *handle, uint16_t preamble
         return 3;                                                                                /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                           /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                           /* check busy */
     if (res != 0)                                                                                /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                          /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                          /* chip is busy */
        
         return 4;                                                                                /* return error */
     }
@@ -3036,10 +3091,10 @@ uint8_t sx1262_set_lora_packet_params(sx1262_handle_t *handle, uint16_t preamble
     buf[3] = payload_length;                                                                     /* set param */
     buf[4] = crc_type;                                                                           /* set param */
     buf[5] = invert_iq_enable;                                                                   /* set param */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_SET_PACKET_PARAMS, (uint8_t *)buf, 6);       /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_SET_PACKET_PARAMS, (uint8_t *)buf, 6);       /* write command */
     if (res != 0)                                                                                /* check result */
     {
-        handle->debug_print("sx1262: set lora modulation params failed.\n");                     /* set lora modulation params failed */
+        handle->debug_print(ctx, "sx1262: set lora modulation params failed.\n");                     /* set lora modulation params failed */
        
         return 1;                                                                                /* return error */
     }
@@ -3063,10 +3118,11 @@ uint8_t sx1262_set_lora_packet_params(sx1262_handle_t *handle, uint16_t preamble
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_cad_params(sx1262_handle_t *handle, sx1262_lora_cad_symbol_num_t num,
+uint8_t sx1262_set_cad_params(lora_if_ctx_t *ctx, sx1262_lora_cad_symbol_num_t num,
                               uint8_t cad_det_peak, uint8_t cad_det_min, sx1262_lora_cad_exit_mode_t mode,
                               uint32_t timeout)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[7];
     
@@ -3079,10 +3135,10 @@ uint8_t sx1262_set_cad_params(sx1262_handle_t *handle, sx1262_lora_cad_symbol_nu
         return 3;                                                                             /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                        /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                        /* check busy */
     if (res != 0)                                                                             /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                       /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                       /* chip is busy */
        
         return 4;                                                                             /* return error */
     }
@@ -3094,10 +3150,10 @@ uint8_t sx1262_set_cad_params(sx1262_handle_t *handle, sx1262_lora_cad_symbol_nu
     buf[4] = (timeout >> 16) & 0xFF;                                                          /* set param */
     buf[5] = (timeout >> 8) & 0xFF;                                                           /* set param */
     buf[6] = (timeout >> 0) & 0xFF;                                                           /* set param */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_SET_CAD_PARAMS, (uint8_t *)buf, 7);       /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_SET_CAD_PARAMS, (uint8_t *)buf, 7);       /* write command */
     if (res != 0)                                                                             /* check result */
     {
-        handle->debug_print("sx1262: set cad params failed.\n");                              /* set cad params failed */
+        handle->debug_print(ctx, "sx1262: set cad params failed.\n");                              /* set cad params failed */
        
         return 1;                                                                             /* return error */
     }
@@ -3118,8 +3174,9 @@ uint8_t sx1262_set_cad_params(sx1262_handle_t *handle, sx1262_lora_cad_symbol_nu
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_buffer_base_address(sx1262_handle_t *handle, uint8_t tx_base_addr, uint8_t rx_base_addr)
+uint8_t sx1262_set_buffer_base_address(lora_if_ctx_t *ctx, uint8_t tx_base_addr, uint8_t rx_base_addr)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[2];
     
@@ -3132,20 +3189,20 @@ uint8_t sx1262_set_buffer_base_address(sx1262_handle_t *handle, uint8_t tx_base_
         return 3;                                                                                      /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                 /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                 /* check busy */
     if (res != 0)                                                                                      /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                /* chip is busy */
        
         return 4;                                                                                      /* return error */
     }
     
     buf[0] = tx_base_addr;                                                                             /* set param */
     buf[1] = rx_base_addr;                                                                             /* set param */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_SET_BUFFER_BASE_ADDRESS, (uint8_t *)buf, 2);       /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_SET_BUFFER_BASE_ADDRESS, (uint8_t *)buf, 2);       /* write command */
     if (res != 0)                                                                                      /* check result */
     {
-        handle->debug_print("sx1262: set buffer base address failed.\n");                              /* set buffer base address failed */
+        handle->debug_print(ctx, "sx1262: set buffer base address failed.\n");                              /* set buffer base address failed */
        
         return 1;                                                                                      /* return error */
     }
@@ -3165,8 +3222,9 @@ uint8_t sx1262_set_buffer_base_address(sx1262_handle_t *handle, uint8_t tx_base_
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_lora_symb_num_timeout(sx1262_handle_t *handle, uint8_t symb_num)
+uint8_t sx1262_set_lora_symb_num_timeout(lora_if_ctx_t *ctx, uint8_t symb_num)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t prev;
     
@@ -3179,19 +3237,19 @@ uint8_t sx1262_set_lora_symb_num_timeout(sx1262_handle_t *handle, uint8_t symb_n
         return 3;                                                                                          /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                     /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                     /* check busy */
     if (res != 0)                                                                                          /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                    /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                    /* chip is busy */
        
         return 4;                                                                                          /* return error */
     }
     
     prev = symb_num;                                                                                       /* set param */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_SET_LORA_SYMB_NUM_TIMEOUT, (uint8_t *)&prev, 1);       /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_SET_LORA_SYMB_NUM_TIMEOUT, (uint8_t *)&prev, 1);       /* write command */
     if (res != 0)                                                                                          /* check result */
     {
-        handle->debug_print("sx1262: set lora symb num timeout failed.\n");                                /* set lora symb num timeout failed */
+        handle->debug_print(ctx, "sx1262: set lora symb num timeout failed.\n");                                /* set lora symb num timeout failed */
        
         return 1;                                                                                          /* return error */
     }
@@ -3211,8 +3269,9 @@ uint8_t sx1262_set_lora_symb_num_timeout(sx1262_handle_t *handle, uint8_t symb_n
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_status(sx1262_handle_t *handle, uint8_t *status)
+uint8_t sx1262_get_status(lora_if_ctx_t *ctx, uint8_t *status)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[1];
     
@@ -3225,19 +3284,19 @@ uint8_t sx1262_get_status(sx1262_handle_t *handle, uint8_t *status)
         return 3;                                                                        /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                   /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                   /* check busy */
     if (res != 0)                                                                        /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                  /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                  /* chip is busy */
        
         return 4;                                                                        /* return error */
     }
     
     memset(buf, 0, sizeof(uint8_t) * 1);                                                 /* clear the buffer */
-    res = a_sx1262_spi_read(handle, SX1262_COMMAND_GET_STATUS, (uint8_t *)buf, 1);       /* read command */
+    res = a_sx1262_spi_read(ctx, SX1262_COMMAND_GET_STATUS, (uint8_t *)buf, 1);       /* read command */
     if (res != 0)                                                                        /* check result */
     {
-        handle->debug_print("sx1262: get status failed.\n");                             /* get status failed */
+        handle->debug_print(ctx, "sx1262: get status failed.\n");                             /* get status failed */
        
         return 1;                                                                        /* return error */
     }
@@ -3259,8 +3318,9 @@ uint8_t sx1262_get_status(sx1262_handle_t *handle, uint8_t *status)
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_rx_buffer_status(sx1262_handle_t *handle, uint8_t *payload_length_rx, uint8_t *rx_start_buffer_pointer)
+uint8_t sx1262_get_rx_buffer_status(lora_if_ctx_t *ctx, uint8_t *payload_length_rx, uint8_t *rx_start_buffer_pointer)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[3];
     
@@ -3273,18 +3333,18 @@ uint8_t sx1262_get_rx_buffer_status(sx1262_handle_t *handle, uint8_t *payload_le
         return 3;                                                                                  /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                             /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                             /* check busy */
     if (res != 0)                                                                                  /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                            /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                            /* chip is busy */
        
         return 4;                                                                                  /* return error */
     }
     
-    res = a_sx1262_spi_read(handle, SX1262_COMMAND_GET_RX_BUFFER_STATUS, (uint8_t *)buf, 3);       /* read command */
+    res = a_sx1262_spi_read(ctx, SX1262_COMMAND_GET_RX_BUFFER_STATUS, (uint8_t *)buf, 3);       /* read command */
     if (res != 0)                                                                                  /* check result */
     {
-        handle->debug_print("sx1262: get rx buffer status failed.\n");                             /* get rx buffer status failed */
+        handle->debug_print(ctx, "sx1262: get rx buffer status failed.\n");                             /* get rx buffer status failed */
        
         return 1;                                                                                  /* return error */
     }
@@ -3310,9 +3370,10 @@ uint8_t sx1262_get_rx_buffer_status(sx1262_handle_t *handle, uint8_t *payload_le
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_gfsk_packet_status(sx1262_handle_t *handle, uint8_t *rx_status, uint8_t *rssi_sync_raw,
+uint8_t sx1262_get_gfsk_packet_status(lora_if_ctx_t *ctx, uint8_t *rx_status, uint8_t *rssi_sync_raw,
                                       uint8_t *rssi_avg_raw, float *rssi_sync, float *rssi_avg)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[4];
     
@@ -3325,18 +3386,18 @@ uint8_t sx1262_get_gfsk_packet_status(sx1262_handle_t *handle, uint8_t *rx_statu
         return 3;                                                                               /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                          /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                          /* check busy */
     if (res != 0)                                                                               /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                         /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                         /* chip is busy */
        
         return 4;                                                                               /* return error */
     }
     
-    res = a_sx1262_spi_read(handle, SX1262_COMMAND_GET_PACKET_STATUS, (uint8_t *)buf, 4);       /* read command */
+    res = a_sx1262_spi_read(ctx, SX1262_COMMAND_GET_PACKET_STATUS, (uint8_t *)buf, 4);       /* read command */
     if (res != 0)                                                                               /* check result */
     {
-        handle->debug_print("sx1262: get packet status failed.\n");                             /* get packet status failed */
+        handle->debug_print(ctx, "sx1262: get packet status failed.\n");                             /* get packet status failed */
        
         return 1;                                                                               /* return error */
     }
@@ -3366,9 +3427,10 @@ uint8_t sx1262_get_gfsk_packet_status(sx1262_handle_t *handle, uint8_t *rx_statu
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_lora_packet_status(sx1262_handle_t *handle, uint8_t *rssi_pkt_raw, int8_t *snr_pkt_raw,
+uint8_t sx1262_get_lora_packet_status(lora_if_ctx_t *ctx, uint8_t *rssi_pkt_raw, int8_t *snr_pkt_raw,
                                       uint8_t *signal_rssi_pkt_raw, float *rssi_pkt, float *snr_pkt, float *signal_rssi_pkt)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[4];
     
@@ -3381,18 +3443,18 @@ uint8_t sx1262_get_lora_packet_status(sx1262_handle_t *handle, uint8_t *rssi_pkt
         return 3;                                                                               /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                          /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                          /* check busy */
     if (res != 0)                                                                               /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                         /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                         /* chip is busy */
        
         return 4;                                                                               /* return error */
     }
     
-    res = a_sx1262_spi_read(handle, SX1262_COMMAND_GET_PACKET_STATUS, (uint8_t *)buf, 4);       /* read command */
+    res = a_sx1262_spi_read(ctx, SX1262_COMMAND_GET_PACKET_STATUS, (uint8_t *)buf, 4);       /* read command */
     if (res != 0)                                                                               /* check result */
     {
-        handle->debug_print("sx1262: get packet status failed.\n");                             /* get packet status failed */
+        handle->debug_print(ctx, "sx1262: get packet status failed.\n");                             /* get packet status failed */
        
         return 1;                                                                               /* return error */
     }
@@ -3419,8 +3481,9 @@ uint8_t sx1262_get_lora_packet_status(sx1262_handle_t *handle, uint8_t *rssi_pkt
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_instantaneous_rssi(sx1262_handle_t *handle, uint8_t *rssi_inst_raw, float *rssi_inst)
+uint8_t sx1262_get_instantaneous_rssi(lora_if_ctx_t *ctx, uint8_t *rssi_inst_raw, float *rssi_inst)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[2];
     
@@ -3433,18 +3496,18 @@ uint8_t sx1262_get_instantaneous_rssi(sx1262_handle_t *handle, uint8_t *rssi_ins
         return 3;                                                                           /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                      /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                      /* check busy */
     if (res != 0)                                                                           /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                     /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                     /* chip is busy */
        
         return 4;                                                                           /* return error */
     }
     
-    res = a_sx1262_spi_read(handle, SX1262_COMMAND_GET_RSSI_LNST, (uint8_t *)buf, 2);       /* read command */
+    res = a_sx1262_spi_read(ctx, SX1262_COMMAND_GET_RSSI_LNST, (uint8_t *)buf, 2);       /* read command */
     if (res != 0)                                                                           /* check result */
     {
-        handle->debug_print("sx1262: get instantaneous rssi failed.\n");                    /* get instantaneous rssi failed */
+        handle->debug_print(ctx, "sx1262: get instantaneous rssi failed.\n");                    /* get instantaneous rssi failed */
        
         return 1;                                                                           /* return error */
     }
@@ -3468,8 +3531,9 @@ uint8_t sx1262_get_instantaneous_rssi(sx1262_handle_t *handle, uint8_t *rssi_ins
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_stats(sx1262_handle_t *handle, uint16_t *pkt_received, uint16_t *pkt_crc_error, uint16_t *pkt_length_header_error)
+uint8_t sx1262_get_stats(lora_if_ctx_t *ctx, uint16_t *pkt_received, uint16_t *pkt_crc_error, uint16_t *pkt_length_header_error)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[7];
     
@@ -3482,18 +3546,18 @@ uint8_t sx1262_get_stats(sx1262_handle_t *handle, uint16_t *pkt_received, uint16
         return 3;                                                                       /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                  /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                  /* check busy */
     if (res != 0)                                                                       /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                 /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                 /* chip is busy */
        
         return 4;                                                                       /* return error */
     }
     
-    res = a_sx1262_spi_read(handle, SX1262_COMMAND_GET_STATS, (uint8_t *)buf, 7);       /* read command */
+    res = a_sx1262_spi_read(ctx, SX1262_COMMAND_GET_STATS, (uint8_t *)buf, 7);       /* read command */
     if (res != 0)                                                                       /* check result */
     {
-        handle->debug_print("sx1262: get stats failed.\n");                             /* get stats failed */
+        handle->debug_print(ctx, "sx1262: get stats failed.\n");                             /* get stats failed */
        
         return 1;                                                                       /* return error */
     }
@@ -3518,8 +3582,9 @@ uint8_t sx1262_get_stats(sx1262_handle_t *handle, uint16_t *pkt_received, uint16
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_reset_stats(sx1262_handle_t *handle, uint16_t pkt_received, uint16_t pkt_crc_error, uint16_t pkt_length_header_error)
+uint8_t sx1262_reset_stats(lora_if_ctx_t *ctx, uint16_t pkt_received, uint16_t pkt_crc_error, uint16_t pkt_length_header_error)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[6];
     
@@ -3532,10 +3597,10 @@ uint8_t sx1262_reset_stats(sx1262_handle_t *handle, uint16_t pkt_received, uint1
         return 3;                                                                          /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                     /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                     /* check busy */
     if (res != 0)                                                                          /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                    /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                    /* chip is busy */
        
         return 4;                                                                          /* return error */
     }
@@ -3546,10 +3611,10 @@ uint8_t sx1262_reset_stats(sx1262_handle_t *handle, uint16_t pkt_received, uint1
     buf[3] = (pkt_crc_error >> 0) & 0xFF;                                                  /* set status */
     buf[4] = (pkt_length_header_error >> 8) & 0xFF;                                        /* set status */
     buf[5] = (pkt_length_header_error >> 0) & 0xFF;                                        /* set status */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_RESET_STATS, (uint8_t *)buf, 6);       /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_RESET_STATS, (uint8_t *)buf, 6);       /* write command */
     if (res != 0)                                                                          /* check result */
     {
-        handle->debug_print("sx1262: reset stats failed.\n");                              /* reset stats failed */
+        handle->debug_print(ctx, "sx1262: reset stats failed.\n");                              /* reset stats failed */
        
         return 1;                                                                          /* return error */
     }
@@ -3569,8 +3634,9 @@ uint8_t sx1262_reset_stats(sx1262_handle_t *handle, uint16_t pkt_received, uint1
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_device_errors(sx1262_handle_t *handle, uint16_t *op_error)
+uint8_t sx1262_get_device_errors(lora_if_ctx_t *ctx, uint16_t *op_error)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[3];
     
@@ -3583,18 +3649,18 @@ uint8_t sx1262_get_device_errors(sx1262_handle_t *handle, uint16_t *op_error)
         return 3;                                                                               /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                          /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                          /* check busy */
     if (res != 0)                                                                               /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                         /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                         /* chip is busy */
        
         return 4;                                                                               /* return error */
     }
     
-    res = a_sx1262_spi_read(handle, SX1262_COMMAND_GET_DEVICE_ERRORS, (uint8_t *)buf, 3);       /* read command */
+    res = a_sx1262_spi_read(ctx, SX1262_COMMAND_GET_DEVICE_ERRORS, (uint8_t *)buf, 3);       /* read command */
     if (res != 0)                                                                               /* check result */
     {
-        handle->debug_print("sx1262: get device errors failed.\n");                             /* get device errors failed */
+        handle->debug_print(ctx, "sx1262: get device errors failed.\n");                             /* get device errors failed */
        
         return 1;                                                                               /* return error */
     }
@@ -3614,8 +3680,9 @@ uint8_t sx1262_get_device_errors(sx1262_handle_t *handle, uint16_t *op_error)
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_clear_device_errors(sx1262_handle_t *handle)
+uint8_t sx1262_clear_device_errors(lora_if_ctx_t *ctx)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[2];
     
@@ -3628,20 +3695,20 @@ uint8_t sx1262_clear_device_errors(sx1262_handle_t *handle)
         return 3;                                                                                   /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                              /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                              /* check busy */
     if (res != 0)                                                                                   /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                             /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                             /* chip is busy */
        
         return 4;                                                                                   /* return error */
     }
     
     buf[0] = 0x00;                                                                                  /* set status */
     buf[1] = 0x00;                                                                                  /* set status */
-    res = a_sx1262_spi_write(handle, SX1262_COMMAND_CLEAR_DEVICE_ERRORS, (uint8_t *)buf, 2);        /* write command */
+    res = a_sx1262_spi_write(ctx, SX1262_COMMAND_CLEAR_DEVICE_ERRORS, (uint8_t *)buf, 2);        /* write command */
     if (res != 0)                                                                                   /* check result */
     {
-        handle->debug_print("sx1262: clear device errors failed.\n");                               /* clear device errors failed */
+        handle->debug_print(ctx, "sx1262: clear device errors failed.\n");                               /* clear device errors failed */
        
         return 1;                                                                                   /* return error */
     }
@@ -3661,8 +3728,9 @@ uint8_t sx1262_clear_device_errors(sx1262_handle_t *handle)
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_fsk_whitening_initial_value(sx1262_handle_t *handle, uint16_t value)
+uint8_t sx1262_set_fsk_whitening_initial_value(lora_if_ctx_t *ctx, uint16_t value)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[2];
     
@@ -3675,20 +3743,20 @@ uint8_t sx1262_set_fsk_whitening_initial_value(sx1262_handle_t *handle, uint16_t
         return 3;                                                                                            /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                       /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                       /* check busy */
     if (res != 0)                                                                                            /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                      /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                      /* chip is busy */
        
         return 4;                                                                                            /* return error */
     }
     
     buf[0] = (value >> 8) & 0xFF;                                                                            /* set msb */
     buf[1] = (value >> 0) & 0xFF;                                                                            /* set lsb */
-    res = a_sx1262_spi_write_register(handle, SX1262_REG_WHITENING_INIT_VALUE_MSB, (uint8_t *)buf, 2);       /* write register */
+    res = a_sx1262_spi_write_register(ctx, SX1262_REG_WHITENING_INIT_VALUE_MSB, (uint8_t *)buf, 2);       /* write register */
     if (res != 0)                                                                                            /* check result */
     {
-        handle->debug_print("sx1262: write register failed.\n");                                             /* write register failed */
+        handle->debug_print(ctx, "sx1262: write register failed.\n");                                             /* write register failed */
        
         return 1;                                                                                            /* return error */
     }
@@ -3708,8 +3776,9 @@ uint8_t sx1262_set_fsk_whitening_initial_value(sx1262_handle_t *handle, uint16_t
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_fsk_whitening_initial_value(sx1262_handle_t *handle, uint16_t *value)
+uint8_t sx1262_get_fsk_whitening_initial_value(lora_if_ctx_t *ctx, uint16_t *value)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[2];
     
@@ -3722,18 +3791,18 @@ uint8_t sx1262_get_fsk_whitening_initial_value(sx1262_handle_t *handle, uint16_t
         return 3;                                                                                            /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                       /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                       /* check busy */
     if (res != 0)                                                                                            /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                      /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                      /* chip is busy */
        
         return 4;                                                                                            /* return error */
     }
     
-    res = a_sx1262_spi_read_register(handle, SX1262_REG_WHITENING_INIT_VALUE_MSB, (uint8_t *)buf, 2);        /* read register */
+    res = a_sx1262_spi_read_register(ctx, SX1262_REG_WHITENING_INIT_VALUE_MSB, (uint8_t *)buf, 2);        /* read register */
     if (res != 0)                                                                                            /* check result */
     {
-        handle->debug_print("sx1262: read register failed.\n");                                              /* read register failed */
+        handle->debug_print(ctx, "sx1262: read register failed.\n");                                              /* read register failed */
        
         return 1;                                                                                            /* return error */
     }
@@ -3754,8 +3823,9 @@ uint8_t sx1262_get_fsk_whitening_initial_value(sx1262_handle_t *handle, uint16_t
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_fsk_crc_initical_value(sx1262_handle_t *handle, uint16_t value)
+uint8_t sx1262_set_fsk_crc_initical_value(lora_if_ctx_t *ctx, uint16_t value)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[2];
     
@@ -3768,20 +3838,20 @@ uint8_t sx1262_set_fsk_crc_initical_value(sx1262_handle_t *handle, uint16_t valu
         return 3;                                                                                      /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                 /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                 /* check busy */
     if (res != 0)                                                                                      /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                /* chip is busy */
        
         return 4;                                                                                      /* return error */
     }
     
     buf[0] = (value >> 8) & 0xFF;                                                                      /* set msb */
     buf[1] = (value >> 0) & 0xFF;                                                                      /* set lsb */
-    res = a_sx1262_spi_write_register(handle, SX1262_REG_CRC_INIT_VALUE_MSB, (uint8_t *)buf, 2);       /* write register */
+    res = a_sx1262_spi_write_register(ctx, SX1262_REG_CRC_INIT_VALUE_MSB, (uint8_t *)buf, 2);       /* write register */
     if (res != 0)                                                                                      /* check result */
     {
-        handle->debug_print("sx1262: write register failed.\n");                                       /* write register failed */
+        handle->debug_print(ctx, "sx1262: write register failed.\n");                                       /* write register failed */
        
         return 1;                                                                                      /* return error */
     }
@@ -3801,8 +3871,9 @@ uint8_t sx1262_set_fsk_crc_initical_value(sx1262_handle_t *handle, uint16_t valu
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_fsk_crc_initical_value(sx1262_handle_t *handle, uint16_t *value)
+uint8_t sx1262_get_fsk_crc_initical_value(lora_if_ctx_t *ctx, uint16_t *value)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[2];
     
@@ -3815,18 +3886,18 @@ uint8_t sx1262_get_fsk_crc_initical_value(sx1262_handle_t *handle, uint16_t *val
         return 3;                                                                                      /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                 /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                 /* check busy */
     if (res != 0)                                                                                      /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                /* chip is busy */
        
         return 4;                                                                                      /* return error */
     }
     
-    res = a_sx1262_spi_read_register(handle, SX1262_REG_CRC_INIT_VALUE_MSB, (uint8_t *)buf, 2);        /* read register */
+    res = a_sx1262_spi_read_register(ctx, SX1262_REG_CRC_INIT_VALUE_MSB, (uint8_t *)buf, 2);        /* read register */
     if (res != 0)                                                                                      /* check result */
     {
-        handle->debug_print("sx1262: read register failed.\n");                                        /* read register failed */
+        handle->debug_print(ctx, "sx1262: read register failed.\n");                                        /* read register failed */
        
         return 1;                                                                                      /* return error */
     }
@@ -3847,8 +3918,9 @@ uint8_t sx1262_get_fsk_crc_initical_value(sx1262_handle_t *handle, uint16_t *val
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_fsk_crc_polynomial_value(sx1262_handle_t *handle, uint16_t value)
+uint8_t sx1262_set_fsk_crc_polynomial_value(lora_if_ctx_t *ctx, uint16_t value)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[2];
     
@@ -3861,20 +3933,20 @@ uint8_t sx1262_set_fsk_crc_polynomial_value(sx1262_handle_t *handle, uint16_t va
         return 3;                                                                                            /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                       /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                       /* check busy */
     if (res != 0)                                                                                            /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                      /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                      /* chip is busy */
        
         return 4;                                                                                            /* return error */
     }
     
     buf[0] = (value >> 8) & 0xFF;                                                                            /* set msb */
     buf[1] = (value >> 0) & 0xFF;                                                                            /* set lsb */
-    res = a_sx1262_spi_write_register(handle, SX1262_REG_CRC_POLYNOMIAL_VALUE_MSB, (uint8_t *)buf, 2);       /* write register */
+    res = a_sx1262_spi_write_register(ctx, SX1262_REG_CRC_POLYNOMIAL_VALUE_MSB, (uint8_t *)buf, 2);       /* write register */
     if (res != 0)                                                                                            /* check result */
     {
-        handle->debug_print("sx1262: write register failed.\n");                                             /* write register failed */
+        handle->debug_print(ctx, "sx1262: write register failed.\n");                                             /* write register failed */
        
         return 1;                                                                                            /* return error */
     }
@@ -3894,8 +3966,9 @@ uint8_t sx1262_set_fsk_crc_polynomial_value(sx1262_handle_t *handle, uint16_t va
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_fsk_crc_polynomial_value(sx1262_handle_t *handle, uint16_t *value)
+uint8_t sx1262_get_fsk_crc_polynomial_value(lora_if_ctx_t *ctx, uint16_t *value)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[2];
     
@@ -3908,18 +3981,18 @@ uint8_t sx1262_get_fsk_crc_polynomial_value(sx1262_handle_t *handle, uint16_t *v
         return 3;                                                                                            /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                       /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                       /* check busy */
     if (res != 0)                                                                                            /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                      /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                      /* chip is busy */
        
         return 4;                                                                                            /* return error */
     }
     
-    res = a_sx1262_spi_read_register(handle, SX1262_REG_CRC_POLYNOMIAL_VALUE_MSB, (uint8_t *)buf, 2);        /* read register */
+    res = a_sx1262_spi_read_register(ctx, SX1262_REG_CRC_POLYNOMIAL_VALUE_MSB, (uint8_t *)buf, 2);        /* read register */
     if (res != 0)                                                                                            /* check result */
     {
-        handle->debug_print("sx1262: read register failed.\n");                                              /* read register failed */
+        handle->debug_print(ctx, "sx1262: read register failed.\n");                                              /* read register failed */
        
         return 1;                                                                                            /* return error */
     }
@@ -3940,8 +4013,9 @@ uint8_t sx1262_get_fsk_crc_polynomial_value(sx1262_handle_t *handle, uint16_t *v
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_fsk_sync_word(sx1262_handle_t *handle, uint8_t sync_word[8])
+uint8_t sx1262_set_fsk_sync_word(lora_if_ctx_t *ctx, uint8_t sync_word[8])
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                               /* check handle */
@@ -3953,18 +4027,18 @@ uint8_t sx1262_set_fsk_sync_word(sx1262_handle_t *handle, uint8_t sync_word[8])
         return 3;                                                                                     /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                /* check busy */
     if (res != 0)                                                                                     /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                               /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                               /* chip is busy */
        
         return 4;                                                                                     /* return error */
     }
     
-    res = a_sx1262_spi_write_register(handle, SX1262_REG_SYNC_WORD_0, (uint8_t *)sync_word, 8);       /* write register */
+    res = a_sx1262_spi_write_register(ctx, SX1262_REG_SYNC_WORD_0, (uint8_t *)sync_word, 8);       /* write register */
     if (res != 0)                                                                                     /* check result */
     {
-        handle->debug_print("sx1262: write register failed.\n");                                      /* write register failed */
+        handle->debug_print(ctx, "sx1262: write register failed.\n");                                      /* write register failed */
        
         return 1;                                                                                     /* return error */
     }
@@ -3984,8 +4058,9 @@ uint8_t sx1262_set_fsk_sync_word(sx1262_handle_t *handle, uint8_t sync_word[8])
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_fsk_sync_word(sx1262_handle_t *handle, uint8_t sync_word[8])
+uint8_t sx1262_get_fsk_sync_word(lora_if_ctx_t *ctx, uint8_t sync_word[8])
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                              /* check handle */
@@ -3997,18 +4072,18 @@ uint8_t sx1262_get_fsk_sync_word(sx1262_handle_t *handle, uint8_t sync_word[8])
         return 3;                                                                                    /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                               /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                               /* check busy */
     if (res != 0)                                                                                    /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                              /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                              /* chip is busy */
        
         return 4;                                                                                    /* return error */
     }
     
-    res = a_sx1262_spi_read_register(handle, SX1262_REG_SYNC_WORD_0, (uint8_t *)sync_word, 8);       /* read register */
+    res = a_sx1262_spi_read_register(ctx, SX1262_REG_SYNC_WORD_0, (uint8_t *)sync_word, 8);       /* read register */
     if (res != 0)                                                                                    /* check result */
     {
-        handle->debug_print("sx1262: read register failed.\n");                                      /* read register failed */
+        handle->debug_print(ctx, "sx1262: read register failed.\n");                                      /* read register failed */
        
         return 1;                                                                                    /* return error */
     }
@@ -4028,8 +4103,9 @@ uint8_t sx1262_get_fsk_sync_word(sx1262_handle_t *handle, uint8_t sync_word[8])
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_fsk_node_address(sx1262_handle_t *handle, uint8_t addr)
+uint8_t sx1262_set_fsk_node_address(lora_if_ctx_t *ctx, uint8_t addr)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                            /* check handle */
@@ -4041,18 +4117,18 @@ uint8_t sx1262_set_fsk_node_address(sx1262_handle_t *handle, uint8_t addr)
         return 3;                                                                                  /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                             /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                             /* check busy */
     if (res != 0)                                                                                  /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                            /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                            /* chip is busy */
        
         return 4;                                                                                  /* return error */
     }
     
-    res = a_sx1262_spi_write_register(handle, SX1262_REG_NODE_ADDRESS, (uint8_t *)&addr, 1);       /* write register */
+    res = a_sx1262_spi_write_register(ctx, SX1262_REG_NODE_ADDRESS, (uint8_t *)&addr, 1);       /* write register */
     if (res != 0)                                                                                  /* check result */
     {
-        handle->debug_print("sx1262: write register failed.\n");                                   /* write register failed */
+        handle->debug_print(ctx, "sx1262: write register failed.\n");                                   /* write register failed */
        
         return 1;                                                                                  /* return error */
     }
@@ -4072,8 +4148,9 @@ uint8_t sx1262_set_fsk_node_address(sx1262_handle_t *handle, uint8_t addr)
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_fsk_node_address(sx1262_handle_t *handle, uint8_t *addr)
+uint8_t sx1262_get_fsk_node_address(lora_if_ctx_t *ctx, uint8_t *addr)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                          /* check handle */
@@ -4085,18 +4162,18 @@ uint8_t sx1262_get_fsk_node_address(sx1262_handle_t *handle, uint8_t *addr)
         return 3;                                                                                /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                           /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                           /* check busy */
     if (res != 0)                                                                                /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                          /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                          /* chip is busy */
        
         return 4;                                                                                /* return error */
     }
     
-    res = a_sx1262_spi_read_register(handle, SX1262_REG_NODE_ADDRESS, (uint8_t *)addr, 1);       /* read register */
+    res = a_sx1262_spi_read_register(ctx, SX1262_REG_NODE_ADDRESS, (uint8_t *)addr, 1);       /* read register */
     if (res != 0)                                                                                /* check result */
     {
-        handle->debug_print("sx1262: read register failed.\n");                                  /* read register failed */
+        handle->debug_print(ctx, "sx1262: read register failed.\n");                                  /* read register failed */
        
         return 1;                                                                                /* return error */
     }
@@ -4116,8 +4193,9 @@ uint8_t sx1262_get_fsk_node_address(sx1262_handle_t *handle, uint8_t *addr)
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_fsk_broadcast_address(sx1262_handle_t *handle, uint8_t addr)
+uint8_t sx1262_set_fsk_broadcast_address(lora_if_ctx_t *ctx, uint8_t addr)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                                 /* check handle */
@@ -4129,18 +4207,18 @@ uint8_t sx1262_set_fsk_broadcast_address(sx1262_handle_t *handle, uint8_t addr)
         return 3;                                                                                       /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                  /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                  /* check busy */
     if (res != 0)                                                                                       /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                 /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                 /* chip is busy */
        
         return 4;                                                                                       /* return error */
     }
     
-    res = a_sx1262_spi_write_register(handle, SX1262_REG_BROADCAST_ADDRESS, (uint8_t *)&addr, 1);       /* write register */
+    res = a_sx1262_spi_write_register(ctx, SX1262_REG_BROADCAST_ADDRESS, (uint8_t *)&addr, 1);       /* write register */
     if (res != 0)                                                                                       /* check result */
     {
-        handle->debug_print("sx1262: write register failed.\n");                                        /* write register failed */
+        handle->debug_print(ctx, "sx1262: write register failed.\n");                                        /* write register failed */
        
         return 1;                                                                                       /* return error */
     }
@@ -4160,8 +4238,9 @@ uint8_t sx1262_set_fsk_broadcast_address(sx1262_handle_t *handle, uint8_t addr)
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_fsk_broadcast_address(sx1262_handle_t *handle, uint8_t *addr)
+uint8_t sx1262_get_fsk_broadcast_address(lora_if_ctx_t *ctx, uint8_t *addr)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                               /* check handle */
@@ -4173,18 +4252,18 @@ uint8_t sx1262_get_fsk_broadcast_address(sx1262_handle_t *handle, uint8_t *addr)
         return 3;                                                                                     /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                /* check busy */
     if (res != 0)                                                                                     /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                               /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                               /* chip is busy */
        
         return 4;                                                                                     /* return error */
     }
     
-    res = a_sx1262_spi_read_register(handle, SX1262_REG_BROADCAST_ADDRESS, (uint8_t *)addr, 1);       /* read register */
+    res = a_sx1262_spi_read_register(ctx, SX1262_REG_BROADCAST_ADDRESS, (uint8_t *)addr, 1);       /* read register */
     if (res != 0)                                                                                     /* check result */
     {
-        handle->debug_print("sx1262: read register failed.\n");                                       /* read register failed */
+        handle->debug_print(ctx, "sx1262: read register failed.\n");                                       /* read register failed */
        
         return 1;                                                                                     /* return error */
     }
@@ -4204,8 +4283,9 @@ uint8_t sx1262_get_fsk_broadcast_address(sx1262_handle_t *handle, uint8_t *addr)
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_iq_polarity(sx1262_handle_t *handle, uint8_t setup)
+uint8_t sx1262_set_iq_polarity(lora_if_ctx_t *ctx, uint8_t setup)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                                  /* check handle */
@@ -4217,18 +4297,18 @@ uint8_t sx1262_set_iq_polarity(sx1262_handle_t *handle, uint8_t setup)
         return 3;                                                                                        /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                   /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                   /* check busy */
     if (res != 0)                                                                                        /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                  /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                  /* chip is busy */
        
         return 4;                                                                                        /* return error */
     }
     
-    res = a_sx1262_spi_write_register(handle, SX1262_REG_IQ_POLARITY_SETUP, (uint8_t *)&setup, 1);       /* write register */
+    res = a_sx1262_spi_write_register(ctx, SX1262_REG_IQ_POLARITY_SETUP, (uint8_t *)&setup, 1);       /* write register */
     if (res != 0)                                                                                        /* check result */
     {
-        handle->debug_print("sx1262: write register failed.\n");                                         /* write register failed */
+        handle->debug_print(ctx, "sx1262: write register failed.\n");                                         /* write register failed */
        
         return 1;                                                                                        /* return error */
     }
@@ -4248,8 +4328,9 @@ uint8_t sx1262_set_iq_polarity(sx1262_handle_t *handle, uint8_t setup)
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_iq_polarity(sx1262_handle_t *handle, uint8_t *setup)
+uint8_t sx1262_get_iq_polarity(lora_if_ctx_t *ctx, uint8_t *setup)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                                /* check handle */
@@ -4261,18 +4342,18 @@ uint8_t sx1262_get_iq_polarity(sx1262_handle_t *handle, uint8_t *setup)
         return 3;                                                                                      /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                 /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                 /* check busy */
     if (res != 0)                                                                                      /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                /* chip is busy */
        
         return 4;                                                                                      /* return error */
     }
     
-    res = a_sx1262_spi_read_register(handle, SX1262_REG_IQ_POLARITY_SETUP, (uint8_t *)setup, 1);       /* read register */
+    res = a_sx1262_spi_read_register(ctx, SX1262_REG_IQ_POLARITY_SETUP, (uint8_t *)setup, 1);       /* read register */
     if (res != 0)                                                                                      /* check result */
     {
-        handle->debug_print("sx1262: read register failed.\n");                                        /* read register failed */
+        handle->debug_print(ctx, "sx1262: read register failed.\n");                                        /* read register failed */
        
         return 1;                                                                                      /* return error */
     }
@@ -4292,8 +4373,9 @@ uint8_t sx1262_get_iq_polarity(sx1262_handle_t *handle, uint8_t *setup)
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_lora_sync_word(sx1262_handle_t *handle, uint16_t sync_word)
+uint8_t sx1262_set_lora_sync_word(lora_if_ctx_t *ctx, uint16_t sync_word)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[2];
     
@@ -4306,20 +4388,20 @@ uint8_t sx1262_set_lora_sync_word(sx1262_handle_t *handle, uint16_t sync_word)
         return 3;                                                                                      /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                 /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                 /* check busy */
     if (res != 0)                                                                                      /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                /* chip is busy */
        
         return 4;                                                                                      /* return error */
     }
     
     buf[0] = (sync_word >> 8) & 0xFF;                                                                  /* set msb */
     buf[1] = (sync_word >> 0) & 0xFF;                                                                  /* set lsb */
-    res = a_sx1262_spi_write_register(handle, SX1262_REG_LORA_SYNC_WORD_MSB, (uint8_t *)buf, 2);       /* write register */
+    res = a_sx1262_spi_write_register(ctx, SX1262_REG_LORA_SYNC_WORD_MSB, (uint8_t *)buf, 2);       /* write register */
     if (res != 0)                                                                                      /* check result */
     {
-        handle->debug_print("sx1262: write register failed.\n");                                       /* write register failed */
+        handle->debug_print(ctx, "sx1262: write register failed.\n");                                       /* write register failed */
        
         return 1;                                                                                      /* return error */
     }
@@ -4339,8 +4421,9 @@ uint8_t sx1262_set_lora_sync_word(sx1262_handle_t *handle, uint16_t sync_word)
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_lora_sync_word(sx1262_handle_t *handle, uint16_t *sync_word)
+uint8_t sx1262_get_lora_sync_word(lora_if_ctx_t *ctx, uint16_t *sync_word)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[2];
     
@@ -4353,18 +4436,18 @@ uint8_t sx1262_get_lora_sync_word(sx1262_handle_t *handle, uint16_t *sync_word)
         return 3;                                                                                     /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                /* check busy */
     if (res != 0)                                                                                     /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                               /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                               /* chip is busy */
        
         return 4;                                                                                     /* return error */
     }
     
-    res = a_sx1262_spi_read_register(handle, SX1262_REG_LORA_SYNC_WORD_MSB, (uint8_t *)buf, 2);       /* read register */
+    res = a_sx1262_spi_read_register(ctx, SX1262_REG_LORA_SYNC_WORD_MSB, (uint8_t *)buf, 2);       /* read register */
     if (res != 0)                                                                                     /* check result */
     {
-        handle->debug_print("sx1262: read register failed.\n");                                       /* read register failed */
+        handle->debug_print(ctx, "sx1262: read register failed.\n");                                       /* read register failed */
        
         return 1;                                                                                     /* return error */
     }
@@ -4385,8 +4468,9 @@ uint8_t sx1262_get_lora_sync_word(sx1262_handle_t *handle, uint16_t *sync_word)
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_random_number(sx1262_handle_t *handle, uint32_t *r)
+uint8_t sx1262_get_random_number(lora_if_ctx_t *ctx, uint32_t *r)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[4];
     
@@ -4399,18 +4483,18 @@ uint8_t sx1262_get_random_number(sx1262_handle_t *handle, uint32_t *r)
         return 3;                                                                                      /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                 /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                 /* check busy */
     if (res != 0)                                                                                      /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                /* chip is busy */
        
         return 4;                                                                                      /* return error */
     }
     
-    res = a_sx1262_spi_read_register(handle, SX1262_REG_RANDOM_NUMBER_GEN_0, (uint8_t *)buf, 4);       /* read register */
+    res = a_sx1262_spi_read_register(ctx, SX1262_REG_RANDOM_NUMBER_GEN_0, (uint8_t *)buf, 4);       /* read register */
     if (res != 0)                                                                                      /* check result */
     {
-        handle->debug_print("sx1262: read register failed.\n");                                        /* read register failed */
+        handle->debug_print(ctx, "sx1262: read register failed.\n");                                        /* read register failed */
        
         return 1;                                                                                      /* return error */
     }
@@ -4432,8 +4516,9 @@ uint8_t sx1262_get_random_number(sx1262_handle_t *handle, uint32_t *r)
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_tx_modulation(sx1262_handle_t *handle, uint8_t modulation)
+uint8_t sx1262_set_tx_modulation(lora_if_ctx_t *ctx, uint8_t modulation)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                                   /* check handle */
@@ -4445,18 +4530,18 @@ uint8_t sx1262_set_tx_modulation(sx1262_handle_t *handle, uint8_t modulation)
         return 3;                                                                                         /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                    /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                    /* check busy */
     if (res != 0)                                                                                         /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                   /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                   /* chip is busy */
        
         return 4;                                                                                         /* return error */
     }
     
-    res = a_sx1262_spi_write_register(handle, SX1262_REG_TX_MODULATION, (uint8_t *)&modulation, 1);       /* write register */
+    res = a_sx1262_spi_write_register(ctx, SX1262_REG_TX_MODULATION, (uint8_t *)&modulation, 1);       /* write register */
     if (res != 0)                                                                                         /* check result */
     {
-        handle->debug_print("sx1262: write register failed.\n");                                          /* write register failed */
+        handle->debug_print(ctx, "sx1262: write register failed.\n");                                          /* write register failed */
        
         return 1;                                                                                         /* return error */
     }
@@ -4476,8 +4561,9 @@ uint8_t sx1262_set_tx_modulation(sx1262_handle_t *handle, uint8_t modulation)
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_tx_modulation(sx1262_handle_t *handle, uint8_t *modulation)
+uint8_t sx1262_get_tx_modulation(lora_if_ctx_t *ctx, uint8_t *modulation)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                                 /* check handle */
@@ -4489,18 +4575,18 @@ uint8_t sx1262_get_tx_modulation(sx1262_handle_t *handle, uint8_t *modulation)
         return 3;                                                                                       /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                  /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                  /* check busy */
     if (res != 0)                                                                                       /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                 /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                 /* chip is busy */
        
         return 4;                                                                                       /* return error */
     }
     
-    res = a_sx1262_spi_read_register(handle, SX1262_REG_TX_MODULATION, (uint8_t *)modulation, 1);       /* read register */
+    res = a_sx1262_spi_read_register(ctx, SX1262_REG_TX_MODULATION, (uint8_t *)modulation, 1);       /* read register */
     if (res != 0)                                                                                       /* check result */
     {
-        handle->debug_print("sx1262: read register failed.\n");                                         /* read register failed */
+        handle->debug_print(ctx, "sx1262: read register failed.\n");                                         /* read register failed */
        
         return 1;                                                                                       /* return error */
     }
@@ -4520,8 +4606,9 @@ uint8_t sx1262_get_tx_modulation(sx1262_handle_t *handle, uint8_t *modulation)
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_rx_gain(sx1262_handle_t *handle, uint8_t gain)
+uint8_t sx1262_set_rx_gain(lora_if_ctx_t *ctx, uint8_t gain)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                       /* check handle */
@@ -4533,18 +4620,18 @@ uint8_t sx1262_set_rx_gain(sx1262_handle_t *handle, uint8_t gain)
         return 3;                                                                             /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                        /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                        /* check busy */
     if (res != 0)                                                                             /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                       /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                       /* chip is busy */
        
         return 4;                                                                             /* return error */
     }
     
-    res = a_sx1262_spi_write_register(handle, SX1262_REG_RX_GAIN, (uint8_t *)&gain, 1);       /* write register */
+    res = a_sx1262_spi_write_register(ctx, SX1262_REG_RX_GAIN, (uint8_t *)&gain, 1);       /* write register */
     if (res != 0)                                                                             /* check result */
     {
-        handle->debug_print("sx1262: write register failed.\n");                              /* write register failed */
+        handle->debug_print(ctx, "sx1262: write register failed.\n");                              /* write register failed */
        
         return 1;                                                                             /* return error */
     }
@@ -4564,8 +4651,9 @@ uint8_t sx1262_set_rx_gain(sx1262_handle_t *handle, uint8_t gain)
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_rx_gain(sx1262_handle_t *handle, uint8_t *gain)
+uint8_t sx1262_get_rx_gain(lora_if_ctx_t *ctx, uint8_t *gain)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                     /* check handle */
@@ -4577,18 +4665,18 @@ uint8_t sx1262_get_rx_gain(sx1262_handle_t *handle, uint8_t *gain)
         return 3;                                                                           /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                      /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                      /* check busy */
     if (res != 0)                                                                           /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                     /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                     /* chip is busy */
        
         return 4;                                                                           /* return error */
     }
     
-    res = a_sx1262_spi_read_register(handle, SX1262_REG_RX_GAIN, (uint8_t *)gain, 1);       /* read register */
+    res = a_sx1262_spi_read_register(ctx, SX1262_REG_RX_GAIN, (uint8_t *)gain, 1);       /* read register */
     if (res != 0)                                                                           /* check result */
     {
-        handle->debug_print("sx1262: read register failed.\n");                             /* read register failed */
+        handle->debug_print(ctx, "sx1262: read register failed.\n");                             /* read register failed */
        
         return 1;                                                                           /* return error */
     }
@@ -4608,8 +4696,9 @@ uint8_t sx1262_get_rx_gain(sx1262_handle_t *handle, uint8_t *gain)
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_tx_clamp_config(sx1262_handle_t *handle, uint8_t config)
+uint8_t sx1262_set_tx_clamp_config(lora_if_ctx_t *ctx, uint8_t config)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                                 /* check handle */
@@ -4621,18 +4710,18 @@ uint8_t sx1262_set_tx_clamp_config(sx1262_handle_t *handle, uint8_t config)
         return 3;                                                                                       /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                  /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                  /* check busy */
     if (res != 0)                                                                                       /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                 /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                 /* chip is busy */
        
         return 4;                                                                                       /* return error */
     }
     
-    res = a_sx1262_spi_write_register(handle, SX1262_REG_TX_CLAMP_CONFIG, (uint8_t *)&config, 1);       /* write register */
+    res = a_sx1262_spi_write_register(ctx, SX1262_REG_TX_CLAMP_CONFIG, (uint8_t *)&config, 1);       /* write register */
     if (res != 0)                                                                                       /* check result */
     {
-        handle->debug_print("sx1262: write register failed.\n");                                        /* write register failed */
+        handle->debug_print(ctx, "sx1262: write register failed.\n");                                        /* write register failed */
        
         return 1;                                                                                       /* return error */
     }
@@ -4652,8 +4741,9 @@ uint8_t sx1262_set_tx_clamp_config(sx1262_handle_t *handle, uint8_t config)
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_tx_clamp_config(sx1262_handle_t *handle, uint8_t *config)
+uint8_t sx1262_get_tx_clamp_config(lora_if_ctx_t *ctx, uint8_t *config)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                               /* check handle */
@@ -4665,18 +4755,18 @@ uint8_t sx1262_get_tx_clamp_config(sx1262_handle_t *handle, uint8_t *config)
         return 3;                                                                                     /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                /* check busy */
     if (res != 0)                                                                                     /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                               /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                               /* chip is busy */
        
         return 4;                                                                                     /* return error */
     }
     
-    res = a_sx1262_spi_read_register(handle, SX1262_REG_TX_CLAMP_CONFIG, (uint8_t *)config, 1);       /* read register */
+    res = a_sx1262_spi_read_register(ctx, SX1262_REG_TX_CLAMP_CONFIG, (uint8_t *)config, 1);       /* read register */
     if (res != 0)                                                                                     /* check result */
     {
-        handle->debug_print("sx1262: read register failed.\n");                                       /* read register failed */
+        handle->debug_print(ctx, "sx1262: read register failed.\n");                                       /* read register failed */
        
         return 1;                                                                                     /* return error */
     }
@@ -4696,8 +4786,9 @@ uint8_t sx1262_get_tx_clamp_config(sx1262_handle_t *handle, uint8_t *config)
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_ocp(sx1262_handle_t *handle, uint8_t ocp)
+uint8_t sx1262_set_ocp(lora_if_ctx_t *ctx, uint8_t ocp)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                                /* check handle */
@@ -4709,18 +4800,18 @@ uint8_t sx1262_set_ocp(sx1262_handle_t *handle, uint8_t ocp)
         return 3;                                                                                      /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                 /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                 /* check busy */
     if (res != 0)                                                                                      /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                /* chip is busy */
        
         return 4;                                                                                      /* return error */
     }
     
-    res = a_sx1262_spi_write_register(handle, SX1262_REG_OCP_CONFIGURATION, (uint8_t *)&ocp, 1);       /* write register */
+    res = a_sx1262_spi_write_register(ctx, SX1262_REG_OCP_CONFIGURATION, (uint8_t *)&ocp, 1);       /* write register */
     if (res != 0)                                                                                      /* check result */
     {
-        handle->debug_print("sx1262: write register failed.\n");                                       /* write register failed */
+        handle->debug_print(ctx, "sx1262: write register failed.\n");                                       /* write register failed */
        
         return 1;                                                                                      /* return error */
     }
@@ -4740,8 +4831,9 @@ uint8_t sx1262_set_ocp(sx1262_handle_t *handle, uint8_t ocp)
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_ocp(sx1262_handle_t *handle, uint8_t *ocp)
+uint8_t sx1262_get_ocp(lora_if_ctx_t *ctx, uint8_t *ocp)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                              /* check handle */
@@ -4753,18 +4845,18 @@ uint8_t sx1262_get_ocp(sx1262_handle_t *handle, uint8_t *ocp)
         return 3;                                                                                    /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                               /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                               /* check busy */
     if (res != 0)                                                                                    /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                              /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                              /* chip is busy */
        
         return 4;                                                                                    /* return error */
     }
     
-    res = a_sx1262_spi_read_register(handle, SX1262_REG_OCP_CONFIGURATION, (uint8_t *)ocp, 1);       /* read register */
+    res = a_sx1262_spi_read_register(ctx, SX1262_REG_OCP_CONFIGURATION, (uint8_t *)ocp, 1);       /* read register */
     if (res != 0)                                                                                    /* check result */
     {
-        handle->debug_print("sx1262: read register failed.\n");                                      /* read register failed */
+        handle->debug_print(ctx, "sx1262: read register failed.\n");                                      /* read register failed */
        
         return 1;                                                                                    /* return error */
     }
@@ -4784,8 +4876,9 @@ uint8_t sx1262_get_ocp(sx1262_handle_t *handle, uint8_t *ocp)
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_rtc_control(sx1262_handle_t *handle, uint8_t control)
+uint8_t sx1262_set_rtc_control(lora_if_ctx_t *ctx, uint8_t control)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                              /* check handle */
@@ -4797,18 +4890,18 @@ uint8_t sx1262_set_rtc_control(sx1262_handle_t *handle, uint8_t control)
         return 3;                                                                                    /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                               /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                               /* check busy */
     if (res != 0)                                                                                    /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                              /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                              /* chip is busy */
        
         return 4;                                                                                    /* return error */
     }
     
-    res = a_sx1262_spi_write_register(handle, SX1262_REG_RTC_CONTROL, (uint8_t *)&control, 1);       /* write register */
+    res = a_sx1262_spi_write_register(ctx, SX1262_REG_RTC_CONTROL, (uint8_t *)&control, 1);       /* write register */
     if (res != 0)                                                                                    /* check result */
     {
-        handle->debug_print("sx1262: write register failed.\n");                                     /* write register failed */
+        handle->debug_print(ctx, "sx1262: write register failed.\n");                                     /* write register failed */
        
         return 1;                                                                                    /* return error */
     }
@@ -4828,8 +4921,9 @@ uint8_t sx1262_set_rtc_control(sx1262_handle_t *handle, uint8_t control)
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_rtc_control(sx1262_handle_t *handle, uint8_t *control)
+uint8_t sx1262_get_rtc_control(lora_if_ctx_t *ctx, uint8_t *control)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                            /* check handle */
@@ -4841,18 +4935,18 @@ uint8_t sx1262_get_rtc_control(sx1262_handle_t *handle, uint8_t *control)
         return 3;                                                                                  /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                             /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                             /* check busy */
     if (res != 0)                                                                                  /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                            /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                            /* chip is busy */
        
         return 4;                                                                                  /* return error */
     }
     
-    res = a_sx1262_spi_read_register(handle, SX1262_REG_RTC_CONTROL, (uint8_t *)control, 1);       /* read register */
+    res = a_sx1262_spi_read_register(ctx, SX1262_REG_RTC_CONTROL, (uint8_t *)control, 1);       /* read register */
     if (res != 0)                                                                                  /* check result */
     {
-        handle->debug_print("sx1262: read register failed.\n");                                    /* read register failed */
+        handle->debug_print(ctx, "sx1262: read register failed.\n");                                    /* read register failed */
        
         return 1;                                                                                  /* return error */
     }
@@ -4872,8 +4966,9 @@ uint8_t sx1262_get_rtc_control(sx1262_handle_t *handle, uint8_t *control)
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_xta_trim(sx1262_handle_t *handle, uint8_t trim)
+uint8_t sx1262_set_xta_trim(lora_if_ctx_t *ctx, uint8_t trim)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                        /* check handle */
@@ -4885,18 +4980,18 @@ uint8_t sx1262_set_xta_trim(sx1262_handle_t *handle, uint8_t trim)
         return 3;                                                                              /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                         /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                         /* check busy */
     if (res != 0)                                                                              /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                        /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                        /* chip is busy */
        
         return 4;                                                                              /* return error */
     }
     
-    res = a_sx1262_spi_write_register(handle, SX1262_REG_XTA_TRIM, (uint8_t *)&trim, 1);       /* write register */
+    res = a_sx1262_spi_write_register(ctx, SX1262_REG_XTA_TRIM, (uint8_t *)&trim, 1);       /* write register */
     if (res != 0)                                                                              /* check result */
     {
-        handle->debug_print("sx1262: write register failed.\n");                               /* write register failed */
+        handle->debug_print(ctx, "sx1262: write register failed.\n");                               /* write register failed */
        
         return 1;                                                                              /* return error */
     }
@@ -4916,8 +5011,9 @@ uint8_t sx1262_set_xta_trim(sx1262_handle_t *handle, uint8_t trim)
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_xta_trim(sx1262_handle_t *handle, uint8_t *trim)
+uint8_t sx1262_get_xta_trim(lora_if_ctx_t *ctx, uint8_t *trim)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                      /* check handle */
@@ -4929,18 +5025,18 @@ uint8_t sx1262_get_xta_trim(sx1262_handle_t *handle, uint8_t *trim)
         return 3;                                                                            /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                       /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                       /* check busy */
     if (res != 0)                                                                            /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                      /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                      /* chip is busy */
        
         return 4;                                                                            /* return error */
     }
     
-    res = a_sx1262_spi_read_register(handle, SX1262_REG_XTA_TRIM, (uint8_t *)trim, 1);       /* read register */
+    res = a_sx1262_spi_read_register(ctx, SX1262_REG_XTA_TRIM, (uint8_t *)trim, 1);       /* read register */
     if (res != 0)                                                                            /* check result */
     {
-        handle->debug_print("sx1262: read register failed.\n");                              /* read register failed */
+        handle->debug_print(ctx, "sx1262: read register failed.\n");                              /* read register failed */
        
         return 1;                                                                            /* return error */
     }
@@ -4960,8 +5056,9 @@ uint8_t sx1262_get_xta_trim(sx1262_handle_t *handle, uint8_t *trim)
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_xtb_trim(sx1262_handle_t *handle, uint8_t trim)
+uint8_t sx1262_set_xtb_trim(lora_if_ctx_t *ctx, uint8_t trim)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                        /* check handle */
@@ -4973,18 +5070,18 @@ uint8_t sx1262_set_xtb_trim(sx1262_handle_t *handle, uint8_t trim)
         return 3;                                                                              /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                         /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                         /* check busy */
     if (res != 0)                                                                              /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                        /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                        /* chip is busy */
        
         return 4;                                                                              /* return error */
     }
     
-    res = a_sx1262_spi_write_register(handle, SX1262_REG_XTB_TRIM, (uint8_t *)&trim, 1);       /* write register */
+    res = a_sx1262_spi_write_register(ctx, SX1262_REG_XTB_TRIM, (uint8_t *)&trim, 1);       /* write register */
     if (res != 0)                                                                              /* check result */
     {
-        handle->debug_print("sx1262: write register failed.\n");                               /* write register failed */
+        handle->debug_print(ctx, "sx1262: write register failed.\n");                               /* write register failed */
        
         return 1;                                                                              /* return error */
     }
@@ -5004,8 +5101,9 @@ uint8_t sx1262_set_xtb_trim(sx1262_handle_t *handle, uint8_t trim)
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_xtb_trim(sx1262_handle_t *handle, uint8_t *trim)
+uint8_t sx1262_get_xtb_trim(lora_if_ctx_t *ctx, uint8_t *trim)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                      /* check handle */
@@ -5017,18 +5115,18 @@ uint8_t sx1262_get_xtb_trim(sx1262_handle_t *handle, uint8_t *trim)
         return 3;                                                                            /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                       /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                       /* check busy */
     if (res != 0)                                                                            /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                      /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                      /* chip is busy */
        
         return 4;                                                                            /* return error */
     }
     
-    res = a_sx1262_spi_read_register(handle, SX1262_REG_XTB_TRIM, (uint8_t *)trim, 1);       /* read register */
+    res = a_sx1262_spi_read_register(ctx, SX1262_REG_XTB_TRIM, (uint8_t *)trim, 1);       /* read register */
     if (res != 0)                                                                            /* check result */
     {
-        handle->debug_print("sx1262: read register failed.\n");                              /* read register failed */
+        handle->debug_print(ctx, "sx1262: read register failed.\n");                              /* read register failed */
        
         return 1;                                                                            /* return error */
     }
@@ -5048,8 +5146,9 @@ uint8_t sx1262_get_xtb_trim(sx1262_handle_t *handle, uint8_t *trim)
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_dio3_output_control(sx1262_handle_t *handle, uint8_t control)
+uint8_t sx1262_set_dio3_output_control(lora_if_ctx_t *ctx, uint8_t control)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                                      /* check handle */
@@ -5061,18 +5160,18 @@ uint8_t sx1262_set_dio3_output_control(sx1262_handle_t *handle, uint8_t control)
         return 3;                                                                                            /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                       /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                       /* check busy */
     if (res != 0)                                                                                            /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                      /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                      /* chip is busy */
        
         return 4;                                                                                            /* return error */
     }
     
-    res = a_sx1262_spi_write_register(handle, SX1262_REG_DIO3_OUTPUT_CONTROL, (uint8_t *)&control, 1);       /* write register */
+    res = a_sx1262_spi_write_register(ctx, SX1262_REG_DIO3_OUTPUT_CONTROL, (uint8_t *)&control, 1);       /* write register */
     if (res != 0)                                                                                            /* check result */
     {
-        handle->debug_print("sx1262: write register failed.\n");                                             /* write register failed */
+        handle->debug_print(ctx, "sx1262: write register failed.\n");                                             /* write register failed */
        
         return 1;                                                                                            /* return error */
     }
@@ -5092,8 +5191,9 @@ uint8_t sx1262_set_dio3_output_control(sx1262_handle_t *handle, uint8_t control)
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_dio3_output_control(sx1262_handle_t *handle, uint8_t *control)
+uint8_t sx1262_get_dio3_output_control(lora_if_ctx_t *ctx, uint8_t *control)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                                    /* check handle */
@@ -5105,18 +5205,18 @@ uint8_t sx1262_get_dio3_output_control(sx1262_handle_t *handle, uint8_t *control
         return 3;                                                                                          /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                     /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                     /* check busy */
     if (res != 0)                                                                                          /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                    /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                    /* chip is busy */
        
         return 4;                                                                                          /* return error */
     }
     
-    res = a_sx1262_spi_read_register(handle, SX1262_REG_DIO3_OUTPUT_CONTROL, (uint8_t *)control, 1);       /* read register */
+    res = a_sx1262_spi_read_register(ctx, SX1262_REG_DIO3_OUTPUT_CONTROL, (uint8_t *)control, 1);       /* read register */
     if (res != 0)                                                                                          /* check result */
     {
-        handle->debug_print("sx1262: read register failed.\n");                                            /* read register failed */
+        handle->debug_print(ctx, "sx1262: read register failed.\n");                                            /* read register failed */
        
         return 1;                                                                                          /* return error */
     }
@@ -5136,8 +5236,9 @@ uint8_t sx1262_get_dio3_output_control(sx1262_handle_t *handle, uint8_t *control
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_event_mask(sx1262_handle_t *handle, uint8_t mask)
+uint8_t sx1262_set_event_mask(lora_if_ctx_t *ctx, uint8_t mask)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                          /* check handle */
@@ -5149,18 +5250,18 @@ uint8_t sx1262_set_event_mask(sx1262_handle_t *handle, uint8_t mask)
         return 3;                                                                                /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                           /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                           /* check busy */
     if (res != 0)                                                                                /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                          /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                          /* chip is busy */
        
         return 4;                                                                                /* return error */
     }
     
-    res = a_sx1262_spi_write_register(handle, SX1262_REG_EVENT_MASK, (uint8_t *)&mask, 1);       /* write register */
+    res = a_sx1262_spi_write_register(ctx, SX1262_REG_EVENT_MASK, (uint8_t *)&mask, 1);       /* write register */
     if (res != 0)                                                                                /* check result */
     {
-        handle->debug_print("sx1262: write register failed.\n");                                 /* write register failed */
+        handle->debug_print(ctx, "sx1262: write register failed.\n");                                 /* write register failed */
        
         return 1;                                                                                /* return error */
     }
@@ -5180,8 +5281,9 @@ uint8_t sx1262_set_event_mask(sx1262_handle_t *handle, uint8_t mask)
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_event_mask(sx1262_handle_t *handle, uint8_t *mask)
+uint8_t sx1262_get_event_mask(lora_if_ctx_t *ctx, uint8_t *mask)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                        /* check handle */
@@ -5193,18 +5295,18 @@ uint8_t sx1262_get_event_mask(sx1262_handle_t *handle, uint8_t *mask)
         return 3;                                                                              /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                         /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                         /* check busy */
     if (res != 0)                                                                              /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                        /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                        /* chip is busy */
        
         return 4;                                                                              /* return error */
     }
     
-    res = a_sx1262_spi_read_register(handle, SX1262_REG_EVENT_MASK, (uint8_t *)mask, 1);       /* read register */
+    res = a_sx1262_spi_read_register(ctx, SX1262_REG_EVENT_MASK, (uint8_t *)mask, 1);       /* read register */
     if (res != 0)                                                                              /* check result */
     {
-        handle->debug_print("sx1262: read register failed.\n");                                /* read register failed */
+        handle->debug_print(ctx, "sx1262: read register failed.\n");                                /* read register failed */
        
         return 1;                                                                              /* return error */
     }
@@ -5224,8 +5326,9 @@ uint8_t sx1262_get_event_mask(sx1262_handle_t *handle, uint8_t *mask)
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_dio_output_enable(sx1262_handle_t *handle, uint8_t enable)
+uint8_t sx1262_set_dio_output_enable(lora_if_ctx_t *ctx, uint8_t enable)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                                    /* check handle */
@@ -5237,18 +5340,18 @@ uint8_t sx1262_set_dio_output_enable(sx1262_handle_t *handle, uint8_t enable)
         return 3;                                                                                          /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                     /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                     /* check busy */
     if (res != 0)                                                                                          /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                    /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                    /* chip is busy */
        
         return 4;                                                                                          /* return error */
     }
     
-    res = a_sx1262_spi_write_register(handle, SX1262_REG_DIOX_OUTPUT_ENABLE, (uint8_t *)&enable, 1);       /* write register */
+    res = a_sx1262_spi_write_register(ctx, SX1262_REG_DIOX_OUTPUT_ENABLE, (uint8_t *)&enable, 1);       /* write register */
     if (res != 0)                                                                                          /* check result */
     {
-        handle->debug_print("sx1262: write register failed.\n");                                           /* write register failed */
+        handle->debug_print(ctx, "sx1262: write register failed.\n");                                           /* write register failed */
        
         return 1;                                                                                          /* return error */
     }
@@ -5268,8 +5371,9 @@ uint8_t sx1262_set_dio_output_enable(sx1262_handle_t *handle, uint8_t enable)
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_dio_output_enable(sx1262_handle_t *handle, uint8_t *enable)
+uint8_t sx1262_get_dio_output_enable(lora_if_ctx_t *ctx, uint8_t *enable)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                                  /* check handle */
@@ -5281,18 +5385,18 @@ uint8_t sx1262_get_dio_output_enable(sx1262_handle_t *handle, uint8_t *enable)
         return 3;                                                                                        /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                   /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                   /* check busy */
     if (res != 0)                                                                                        /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                  /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                  /* chip is busy */
        
         return 4;                                                                                        /* return error */
     }
     
-    res = a_sx1262_spi_read_register(handle, SX1262_REG_DIOX_OUTPUT_ENABLE, (uint8_t *)enable, 1);       /* read register */
+    res = a_sx1262_spi_read_register(ctx, SX1262_REG_DIOX_OUTPUT_ENABLE, (uint8_t *)enable, 1);       /* read register */
     if (res != 0)                                                                                        /* check result */
     {
-        handle->debug_print("sx1262: read register failed.\n");                                          /* read register failed */
+        handle->debug_print(ctx, "sx1262: read register failed.\n");                                          /* read register failed */
        
         return 1;                                                                                        /* return error */
     }
@@ -5312,8 +5416,9 @@ uint8_t sx1262_get_dio_output_enable(sx1262_handle_t *handle, uint8_t *enable)
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_dio_input_enable(sx1262_handle_t *handle, uint8_t enable)
+uint8_t sx1262_set_dio_input_enable(lora_if_ctx_t *ctx, uint8_t enable)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                                   /* check handle */
@@ -5325,18 +5430,18 @@ uint8_t sx1262_set_dio_input_enable(sx1262_handle_t *handle, uint8_t enable)
         return 3;                                                                                         /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                    /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                    /* check busy */
     if (res != 0)                                                                                         /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                   /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                   /* chip is busy */
        
         return 4;                                                                                         /* return error */
     }
     
-    res = a_sx1262_spi_write_register(handle, SX1262_REG_DIOX_INPUT_ENABLE, (uint8_t *)&enable, 1);       /* write register */
+    res = a_sx1262_spi_write_register(ctx, SX1262_REG_DIOX_INPUT_ENABLE, (uint8_t *)&enable, 1);       /* write register */
     if (res != 0)                                                                                         /* check result */
     {
-        handle->debug_print("sx1262: write register failed.\n");                                          /* write register failed */
+        handle->debug_print(ctx, "sx1262: write register failed.\n");                                          /* write register failed */
        
         return 1;                                                                                         /* return error */
     }
@@ -5356,8 +5461,9 @@ uint8_t sx1262_set_dio_input_enable(sx1262_handle_t *handle, uint8_t enable)
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_dio_input_enable(sx1262_handle_t *handle, uint8_t *enable)
+uint8_t sx1262_get_dio_input_enable(lora_if_ctx_t *ctx, uint8_t *enable)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                                 /* check handle */
@@ -5369,18 +5475,18 @@ uint8_t sx1262_get_dio_input_enable(sx1262_handle_t *handle, uint8_t *enable)
         return 3;                                                                                       /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                  /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                  /* check busy */
     if (res != 0)                                                                                       /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                 /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                 /* chip is busy */
        
         return 4;                                                                                       /* return error */
     }
     
-    res = a_sx1262_spi_read_register(handle, SX1262_REG_DIOX_INPUT_ENABLE, (uint8_t *)enable, 1);       /* read register */
+    res = a_sx1262_spi_read_register(ctx, SX1262_REG_DIOX_INPUT_ENABLE, (uint8_t *)enable, 1);       /* read register */
     if (res != 0)                                                                                       /* check result */
     {
-        handle->debug_print("sx1262: read register failed.\n");                                         /* read register failed */
+        handle->debug_print(ctx, "sx1262: read register failed.\n");                                         /* read register failed */
        
         return 1;                                                                                       /* return error */
     }
@@ -5400,8 +5506,9 @@ uint8_t sx1262_get_dio_input_enable(sx1262_handle_t *handle, uint8_t *enable)
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_pull_up_control(sx1262_handle_t *handle, uint8_t control)
+uint8_t sx1262_set_pull_up_control(lora_if_ctx_t *ctx, uint8_t control)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                                       /* check handle */
@@ -5413,18 +5520,18 @@ uint8_t sx1262_set_pull_up_control(sx1262_handle_t *handle, uint8_t control)
         return 3;                                                                                             /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                        /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                        /* check busy */
     if (res != 0)                                                                                             /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                       /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                       /* chip is busy */
        
         return 4;                                                                                             /* return error */
     }
     
-    res = a_sx1262_spi_write_register(handle, SX1262_REG_DIOX_PULL_UP_CONTROL, (uint8_t *)&control, 1);       /* write register */
+    res = a_sx1262_spi_write_register(ctx, SX1262_REG_DIOX_PULL_UP_CONTROL, (uint8_t *)&control, 1);       /* write register */
     if (res != 0)                                                                                             /* check result */
     {
-        handle->debug_print("sx1262: write register failed.\n");                                              /* write register failed */
+        handle->debug_print(ctx, "sx1262: write register failed.\n");                                              /* write register failed */
        
         return 1;                                                                                             /* return error */
     }
@@ -5444,8 +5551,9 @@ uint8_t sx1262_set_pull_up_control(sx1262_handle_t *handle, uint8_t control)
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_pull_up_control(sx1262_handle_t *handle, uint8_t *control)
+uint8_t sx1262_get_pull_up_control(lora_if_ctx_t *ctx, uint8_t *control)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                                     /* check handle */
@@ -5457,18 +5565,18 @@ uint8_t sx1262_get_pull_up_control(sx1262_handle_t *handle, uint8_t *control)
         return 3;                                                                                           /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                      /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                      /* check busy */
     if (res != 0)                                                                                           /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                     /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                     /* chip is busy */
        
         return 4;                                                                                           /* return error */
     }
     
-    res = a_sx1262_spi_read_register(handle, SX1262_REG_DIOX_PULL_UP_CONTROL, (uint8_t *)control, 1);       /* read register */
+    res = a_sx1262_spi_read_register(ctx, SX1262_REG_DIOX_PULL_UP_CONTROL, (uint8_t *)control, 1);       /* read register */
     if (res != 0)                                                                                           /* check result */
     {
-        handle->debug_print("sx1262: read register failed.\n");                                             /* read register failed */
+        handle->debug_print(ctx, "sx1262: read register failed.\n");                                             /* read register failed */
        
         return 1;                                                                                           /* return error */
     }
@@ -5488,8 +5596,9 @@ uint8_t sx1262_get_pull_up_control(sx1262_handle_t *handle, uint8_t *control)
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_pull_down_control(sx1262_handle_t *handle, uint8_t control)
+uint8_t sx1262_set_pull_down_control(lora_if_ctx_t *ctx, uint8_t control)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                                         /* check handle */
@@ -5501,18 +5610,18 @@ uint8_t sx1262_set_pull_down_control(sx1262_handle_t *handle, uint8_t control)
         return 3;                                                                                               /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                          /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                          /* check busy */
     if (res != 0)                                                                                               /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                         /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                         /* chip is busy */
        
         return 4;                                                                                               /* return error */
     }
     
-    res = a_sx1262_spi_write_register(handle, SX1262_REG_DIOX_PULL_DOWN_CONTROL, (uint8_t *)&control, 1);       /* write register */
+    res = a_sx1262_spi_write_register(ctx, SX1262_REG_DIOX_PULL_DOWN_CONTROL, (uint8_t *)&control, 1);       /* write register */
     if (res != 0)                                                                                               /* check result */
     {
-        handle->debug_print("sx1262: write register failed.\n");                                                /* write register failed */
+        handle->debug_print(ctx, "sx1262: write register failed.\n");                                                /* write register failed */
        
         return 1;                                                                                               /* return error */
     }
@@ -5532,8 +5641,9 @@ uint8_t sx1262_set_pull_down_control(sx1262_handle_t *handle, uint8_t control)
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_pull_down_control(sx1262_handle_t *handle, uint8_t *control)
+uint8_t sx1262_get_pull_down_control(lora_if_ctx_t *ctx, uint8_t *control)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                                       /* check handle */
@@ -5545,18 +5655,18 @@ uint8_t sx1262_get_pull_down_control(sx1262_handle_t *handle, uint8_t *control)
         return 3;                                                                                             /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                        /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                        /* check busy */
     if (res != 0)                                                                                             /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                       /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                       /* chip is busy */
        
         return 4;                                                                                             /* return error */
     }
     
-    res = a_sx1262_spi_read_register(handle, SX1262_REG_DIOX_PULL_DOWN_CONTROL, (uint8_t *)control, 1);       /* read register */
+    res = a_sx1262_spi_read_register(ctx, SX1262_REG_DIOX_PULL_DOWN_CONTROL, (uint8_t *)control, 1);       /* read register */
     if (res != 0)                                                                                             /* check result */
     {
-        handle->debug_print("sx1262: read register failed.\n");                                               /* read register failed */
+        handle->debug_print(ctx, "sx1262: read register failed.\n");                                               /* read register failed */
        
         return 1;                                                                                             /* return error */
     }
@@ -5576,8 +5686,9 @@ uint8_t sx1262_get_pull_down_control(sx1262_handle_t *handle, uint8_t *control)
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_fhss_hopping_enable(sx1262_handle_t *handle, uint8_t enable)
+uint8_t sx1262_set_fhss_hopping_enable(lora_if_ctx_t *ctx, uint8_t enable)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                                 /* check handle */
@@ -5589,18 +5700,18 @@ uint8_t sx1262_set_fhss_hopping_enable(sx1262_handle_t *handle, uint8_t enable)
         return 3;                                                                                       /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                  /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                  /* check busy */
     if (res != 0)                                                                                       /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                                 /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                                 /* chip is busy */
        
         return 4;                                                                                       /* return error */
     }
     
-    res = a_sx1262_spi_write_register(handle, SX1262_REG_HOPPING_ENABLE, (uint8_t *)&enable, 1);        /* write register */
+    res = a_sx1262_spi_write_register(ctx, SX1262_REG_HOPPING_ENABLE, (uint8_t *)&enable, 1);        /* write register */
     if (res != 0)                                                                                       /* check result */
     {
-        handle->debug_print("sx1262: write register failed.\n");                                        /* write register failed */
+        handle->debug_print(ctx, "sx1262: write register failed.\n");                                        /* write register failed */
        
         return 1;                                                                                       /* return error */
     }
@@ -5620,8 +5731,9 @@ uint8_t sx1262_set_fhss_hopping_enable(sx1262_handle_t *handle, uint8_t enable)
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_fhss_hopping_enable(sx1262_handle_t *handle, uint8_t *enable)
+uint8_t sx1262_get_fhss_hopping_enable(lora_if_ctx_t *ctx, uint8_t *enable)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                               /* check handle */
@@ -5633,18 +5745,18 @@ uint8_t sx1262_get_fhss_hopping_enable(sx1262_handle_t *handle, uint8_t *enable)
         return 3;                                                                                     /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                /* check busy */
     if (res != 0)                                                                                     /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                               /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                               /* chip is busy */
        
         return 4;                                                                                     /* return error */
     }
     
-    res = a_sx1262_spi_read_register(handle, SX1262_REG_HOPPING_ENABLE, (uint8_t *)enable, 1);        /* read register */
+    res = a_sx1262_spi_read_register(ctx, SX1262_REG_HOPPING_ENABLE, (uint8_t *)enable, 1);        /* read register */
     if (res != 0)                                                                                     /* check result */
     {
-        handle->debug_print("sx1262: read register failed.\n");                                       /* read register failed */
+        handle->debug_print(ctx, "sx1262: read register failed.\n");                                       /* read register failed */
        
         return 1;                                                                                     /* return error */
     }
@@ -5664,8 +5776,9 @@ uint8_t sx1262_get_fhss_hopping_enable(sx1262_handle_t *handle, uint8_t *enable)
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_fhss_packet_length(sx1262_handle_t *handle, uint8_t len)
+uint8_t sx1262_set_fhss_packet_length(lora_if_ctx_t *ctx, uint8_t len)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                             /* check handle */
@@ -5677,18 +5790,18 @@ uint8_t sx1262_set_fhss_packet_length(sx1262_handle_t *handle, uint8_t len)
         return 3;                                                                                   /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                              /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                              /* check busy */
     if (res != 0)                                                                                   /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                             /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                             /* chip is busy */
        
         return 4;                                                                                   /* return error */
     }
     
-    res = a_sx1262_spi_write_register(handle, SX1262_REG_PACKET_LENGTH, (uint8_t *)&len, 1);        /* write register */
+    res = a_sx1262_spi_write_register(ctx, SX1262_REG_PACKET_LENGTH, (uint8_t *)&len, 1);        /* write register */
     if (res != 0)                                                                                   /* check result */
     {
-        handle->debug_print("sx1262: write register failed.\n");                                    /* write register failed */
+        handle->debug_print(ctx, "sx1262: write register failed.\n");                                    /* write register failed */
        
         return 1;                                                                                   /* return error */
     }
@@ -5708,8 +5821,9 @@ uint8_t sx1262_set_fhss_packet_length(sx1262_handle_t *handle, uint8_t len)
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_fhss_packet_length(sx1262_handle_t *handle, uint8_t *len)
+uint8_t sx1262_get_fhss_packet_length(lora_if_ctx_t *ctx, uint8_t *len)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                           /* check handle */
@@ -5721,18 +5835,18 @@ uint8_t sx1262_get_fhss_packet_length(sx1262_handle_t *handle, uint8_t *len)
         return 3;                                                                                 /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                            /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                            /* check busy */
     if (res != 0)                                                                                 /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                           /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                           /* chip is busy */
        
         return 4;                                                                                 /* return error */
     }
     
-    res = a_sx1262_spi_read_register(handle, SX1262_REG_PACKET_LENGTH, (uint8_t *)len, 1);        /* read register */
+    res = a_sx1262_spi_read_register(ctx, SX1262_REG_PACKET_LENGTH, (uint8_t *)len, 1);        /* read register */
     if (res != 0)                                                                                 /* check result */
     {
-        handle->debug_print("sx1262: read register failed.\n");                                   /* read register failed */
+        handle->debug_print(ctx, "sx1262: read register failed.\n");                                   /* read register failed */
        
         return 1;                                                                                 /* return error */
     }
@@ -5752,8 +5866,9 @@ uint8_t sx1262_get_fhss_packet_length(sx1262_handle_t *handle, uint8_t *len)
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_fhss_nb_hopping_blocks(sx1262_handle_t *handle, uint8_t n)
+uint8_t sx1262_set_fhss_nb_hopping_blocks(lora_if_ctx_t *ctx, uint8_t n)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                               /* check handle */
@@ -5765,18 +5880,18 @@ uint8_t sx1262_set_fhss_nb_hopping_blocks(sx1262_handle_t *handle, uint8_t n)
         return 3;                                                                                     /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                                /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                                /* check busy */
     if (res != 0)                                                                                     /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                               /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                               /* chip is busy */
        
         return 4;                                                                                     /* return error */
     }
     
-    res = a_sx1262_spi_write_register(handle, SX1262_REG_NB_HOPPING_BLOCKS, (uint8_t *)&n, 1);        /* write register */
+    res = a_sx1262_spi_write_register(ctx, SX1262_REG_NB_HOPPING_BLOCKS, (uint8_t *)&n, 1);        /* write register */
     if (res != 0)                                                                                     /* check result */
     {
-        handle->debug_print("sx1262: write register failed.\n");                                      /* write register failed */
+        handle->debug_print(ctx, "sx1262: write register failed.\n");                                      /* write register failed */
        
         return 1;                                                                                     /* return error */
     }
@@ -5796,8 +5911,9 @@ uint8_t sx1262_set_fhss_nb_hopping_blocks(sx1262_handle_t *handle, uint8_t n)
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_fhss_nb_hopping_blocks(sx1262_handle_t *handle, uint8_t *n)
+uint8_t sx1262_get_fhss_nb_hopping_blocks(lora_if_ctx_t *ctx, uint8_t *n)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     
     if (handle == NULL)                                                                             /* check handle */
@@ -5809,18 +5925,18 @@ uint8_t sx1262_get_fhss_nb_hopping_blocks(sx1262_handle_t *handle, uint8_t *n)
         return 3;                                                                                   /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                              /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                              /* check busy */
     if (res != 0)                                                                                   /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                             /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                             /* chip is busy */
        
         return 4;                                                                                   /* return error */
     }
     
-    res = a_sx1262_spi_read_register(handle, SX1262_REG_NB_HOPPING_BLOCKS, (uint8_t *)n, 1);        /* read register */
+    res = a_sx1262_spi_read_register(ctx, SX1262_REG_NB_HOPPING_BLOCKS, (uint8_t *)n, 1);        /* read register */
     if (res != 0)                                                                                   /* check result */
     {
-        handle->debug_print("sx1262: read register failed.\n");                                     /* read register failed */
+        handle->debug_print(ctx, "sx1262: read register failed.\n");                                     /* read register failed */
        
         return 1;                                                                                   /* return error */
     }
@@ -5840,8 +5956,9 @@ uint8_t sx1262_get_fhss_nb_hopping_blocks(sx1262_handle_t *handle, uint8_t *n)
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_fhss_symbols_freq0(sx1262_handle_t *handle, uint16_t num)
+uint8_t sx1262_set_fhss_symbols_freq0(lora_if_ctx_t *ctx, uint16_t num)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[2];
     
@@ -5854,20 +5971,20 @@ uint8_t sx1262_set_fhss_symbols_freq0(sx1262_handle_t *handle, uint16_t num)
         return 3;                                                                      /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                 /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                 /* check busy */
     if (res != 0)                                                                      /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                /* chip is busy */
        
         return 4;                                                                      /* return error */
     }
     
     buf[0] = (num >> 8) & 0xFF;                                                        /* set msb */
     buf[1] = (num >> 0) & 0xFF;                                                        /* set lsb */
-    res = a_sx1262_spi_write_register(handle, SX1262_REG_NB_SYMBOLS_0, buf, 2);        /* write register */
+    res = a_sx1262_spi_write_register(ctx, SX1262_REG_NB_SYMBOLS_0, buf, 2);        /* write register */
     if (res != 0)                                                                      /* check result */
     {
-        handle->debug_print("sx1262: write register failed.\n");                       /* write register failed */
+        handle->debug_print(ctx, "sx1262: write register failed.\n");                       /* write register failed */
        
         return 1;                                                                      /* return error */
     }
@@ -5887,8 +6004,9 @@ uint8_t sx1262_set_fhss_symbols_freq0(sx1262_handle_t *handle, uint16_t num)
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_fhss_symbols_freq0(sx1262_handle_t *handle, uint16_t *num)
+uint8_t sx1262_get_fhss_symbols_freq0(lora_if_ctx_t *ctx, uint16_t *num)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[2];
     
@@ -5901,18 +6019,18 @@ uint8_t sx1262_get_fhss_symbols_freq0(sx1262_handle_t *handle, uint16_t *num)
         return 3;                                                                     /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                /* check busy */
     if (res != 0)                                                                     /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                               /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                               /* chip is busy */
        
         return 4;                                                                     /* return error */
     }
     
-    res = a_sx1262_spi_read_register(handle, SX1262_REG_NB_SYMBOLS_0, buf, 2);        /* read register */
+    res = a_sx1262_spi_read_register(ctx, SX1262_REG_NB_SYMBOLS_0, buf, 2);        /* read register */
     if (res != 0)                                                                     /* check result */
     {
-        handle->debug_print("sx1262: read register failed.\n");                       /* read register failed */
+        handle->debug_print(ctx, "sx1262: read register failed.\n");                       /* read register failed */
        
         return 1;                                                                     /* return error */
     }
@@ -5933,8 +6051,9 @@ uint8_t sx1262_get_fhss_symbols_freq0(sx1262_handle_t *handle, uint16_t *num)
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_fhss_freq0(sx1262_handle_t *handle, uint32_t freq)
+uint8_t sx1262_set_fhss_freq0(lora_if_ctx_t *ctx, uint32_t freq)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[4];
     
@@ -5947,10 +6066,10 @@ uint8_t sx1262_set_fhss_freq0(sx1262_handle_t *handle, uint32_t freq)
         return 3;                                                                /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                           /* check busy */
+    res = a_sx1262_check_busy(ctx);                                           /* check busy */
     if (res != 0)                                                                /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                          /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                          /* chip is busy */
        
         return 4;                                                                /* return error */
     }
@@ -5959,10 +6078,10 @@ uint8_t sx1262_set_fhss_freq0(sx1262_handle_t *handle, uint32_t freq)
     buf[1] = (freq >> 16) & 0xFF;                                                /* set part1 */
     buf[2] = (freq >> 8) & 0xFF;                                                 /* set part2 */
     buf[3] = (freq >> 0) & 0xFF;                                                 /* set part3 */
-    res = a_sx1262_spi_write_register(handle, SX1262_REG_FREQ_0, buf, 4);        /* write register */
+    res = a_sx1262_spi_write_register(ctx, SX1262_REG_FREQ_0, buf, 4);        /* write register */
     if (res != 0)                                                                /* check result */
     {
-        handle->debug_print("sx1262: write register failed.\n");                 /* write register failed */
+        handle->debug_print(ctx, "sx1262: write register failed.\n");                 /* write register failed */
        
         return 1;                                                                /* return error */
     }
@@ -5982,8 +6101,9 @@ uint8_t sx1262_set_fhss_freq0(sx1262_handle_t *handle, uint32_t freq)
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_fhss_freq0(sx1262_handle_t *handle, uint32_t *freq)
+uint8_t sx1262_get_fhss_freq0(lora_if_ctx_t *ctx, uint32_t *freq)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[4];
     
@@ -5996,18 +6116,18 @@ uint8_t sx1262_get_fhss_freq0(sx1262_handle_t *handle, uint32_t *freq)
         return 3;                                                               /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                          /* check busy */
+    res = a_sx1262_check_busy(ctx);                                          /* check busy */
     if (res != 0)                                                               /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                         /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                         /* chip is busy */
        
         return 4;                                                               /* return error */
     }
     
-    res = a_sx1262_spi_read_register(handle, SX1262_REG_FREQ_0, buf, 4);        /* read register */
+    res = a_sx1262_spi_read_register(ctx, SX1262_REG_FREQ_0, buf, 4);        /* read register */
     if (res != 0)                                                               /* check result */
     {
-        handle->debug_print("sx1262: read register failed.\n");                 /* read register failed */
+        handle->debug_print(ctx, "sx1262: read register failed.\n");                 /* read register failed */
        
         return 1;                                                               /* return error */
     }
@@ -6029,8 +6149,9 @@ uint8_t sx1262_get_fhss_freq0(sx1262_handle_t *handle, uint32_t *freq)
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_fhss_symbols_freq15(sx1262_handle_t *handle, uint16_t num)
+uint8_t sx1262_set_fhss_symbols_freq15(lora_if_ctx_t *ctx, uint16_t num)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[2];
     
@@ -6043,20 +6164,20 @@ uint8_t sx1262_set_fhss_symbols_freq15(sx1262_handle_t *handle, uint16_t num)
         return 3;                                                                      /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                 /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                 /* check busy */
     if (res != 0)                                                                      /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                                /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                                /* chip is busy */
        
         return 4;                                                                      /* return error */
     }
     
     buf[0] = (num >> 8) & 0xFF;                                                        /* set msb */
     buf[1] = (num >> 0) & 0xFF;                                                        /* set lsb */
-    res = a_sx1262_spi_write_register(handle, SX1262_REG_NB_SYMBOLS_15, buf, 2);       /* write register */
+    res = a_sx1262_spi_write_register(ctx, SX1262_REG_NB_SYMBOLS_15, buf, 2);       /* write register */
     if (res != 0)                                                                      /* check result */
     {
-        handle->debug_print("sx1262: write register failed.\n");                       /* write register failed */
+        handle->debug_print(ctx, "sx1262: write register failed.\n");                       /* write register failed */
        
         return 1;                                                                      /* return error */
     }
@@ -6076,8 +6197,9 @@ uint8_t sx1262_set_fhss_symbols_freq15(sx1262_handle_t *handle, uint16_t num)
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_fhss_symbols_freq15(sx1262_handle_t *handle, uint16_t *num)
+uint8_t sx1262_get_fhss_symbols_freq15(lora_if_ctx_t *ctx, uint16_t *num)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[2];
     
@@ -6090,18 +6212,18 @@ uint8_t sx1262_get_fhss_symbols_freq15(sx1262_handle_t *handle, uint16_t *num)
         return 3;                                                                     /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                                /* check busy */
+    res = a_sx1262_check_busy(ctx);                                                /* check busy */
     if (res != 0)                                                                     /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                               /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                               /* chip is busy */
        
         return 4;                                                                     /* return error */
     }
     
-    res = a_sx1262_spi_read_register(handle, SX1262_REG_NB_SYMBOLS_15, buf, 2);       /* read register */
+    res = a_sx1262_spi_read_register(ctx, SX1262_REG_NB_SYMBOLS_15, buf, 2);       /* read register */
     if (res != 0)                                                                     /* check result */
     {
-        handle->debug_print("sx1262: read register failed.\n");                       /* read register failed */
+        handle->debug_print(ctx, "sx1262: read register failed.\n");                       /* read register failed */
        
         return 1;                                                                     /* return error */
     }
@@ -6122,8 +6244,9 @@ uint8_t sx1262_get_fhss_symbols_freq15(sx1262_handle_t *handle, uint16_t *num)
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_fhss_freq15(sx1262_handle_t *handle, uint32_t freq)
+uint8_t sx1262_set_fhss_freq15(lora_if_ctx_t *ctx, uint32_t freq)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[4];
     
@@ -6136,10 +6259,10 @@ uint8_t sx1262_set_fhss_freq15(sx1262_handle_t *handle, uint32_t freq)
         return 3;                                                                /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                           /* check busy */
+    res = a_sx1262_check_busy(ctx);                                           /* check busy */
     if (res != 0)                                                                /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                          /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                          /* chip is busy */
        
         return 4;                                                                /* return error */
     }
@@ -6148,10 +6271,10 @@ uint8_t sx1262_set_fhss_freq15(sx1262_handle_t *handle, uint32_t freq)
     buf[1] = (freq >> 16) & 0xFF;                                                /* set part1 */
     buf[2] = (freq >> 8) & 0xFF;                                                 /* set part2 */
     buf[3] = (freq >> 0) & 0xFF;                                                 /* set part3 */
-    res = a_sx1262_spi_write_register(handle, SX1262_REG_FREQ_15, buf, 4);       /* write register */
+    res = a_sx1262_spi_write_register(ctx, SX1262_REG_FREQ_15, buf, 4);       /* write register */
     if (res != 0)                                                                /* check result */
     {
-        handle->debug_print("sx1262: write register failed.\n");                 /* write register failed */
+        handle->debug_print(ctx, "sx1262: write register failed.\n");                 /* write register failed */
        
         return 1;                                                                /* return error */
     }
@@ -6171,8 +6294,9 @@ uint8_t sx1262_set_fhss_freq15(sx1262_handle_t *handle, uint32_t freq)
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_fhss_freq15(sx1262_handle_t *handle, uint32_t *freq)
+uint8_t sx1262_get_fhss_freq15(lora_if_ctx_t *ctx, uint32_t *freq)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     uint8_t res;
     uint8_t buf[4];
     
@@ -6185,18 +6309,18 @@ uint8_t sx1262_get_fhss_freq15(sx1262_handle_t *handle, uint32_t *freq)
         return 3;                                                               /* return error */
     }
     
-    res = a_sx1262_check_busy(handle);                                          /* check busy */
+    res = a_sx1262_check_busy(ctx);                                          /* check busy */
     if (res != 0)                                                               /* check result */
     {
-        handle->debug_print("sx1262: chip is busy.\n");                         /* chip is busy */
+        handle->debug_print(ctx, "sx1262: chip is busy.\n");                         /* chip is busy */
        
         return 4;                                                               /* return error */
     }
     
-    res = a_sx1262_spi_read_register(handle, SX1262_REG_FREQ_15, buf, 4);       /* read register */
+    res = a_sx1262_spi_read_register(ctx, SX1262_REG_FREQ_15, buf, 4);       /* read register */
     if (res != 0)                                                               /* check result */
     {
-        handle->debug_print("sx1262: read register failed.\n");                 /* read register failed */
+        handle->debug_print(ctx, "sx1262: read register failed.\n");                 /* read register failed */
        
         return 1;                                                               /* return error */
     }
@@ -6220,9 +6344,10 @@ uint8_t sx1262_get_fhss_freq15(sx1262_handle_t *handle, uint32_t *freq)
  *             - 3 handle is not initialized
  * @note       none
  */
-uint8_t sx1262_write_read_reg(sx1262_handle_t *handle, uint8_t *in_buf, uint32_t in_len,
+uint8_t sx1262_write_read_reg(lora_if_ctx_t *ctx, uint8_t *in_buf, uint32_t in_len,
                               uint8_t *out_buf, uint32_t out_len)
 {
+    sx1262_handle_t *handle = (ctx == NULL) ? NULL : (sx1262_handle_t *)ctx->drv;
     
     if (handle == NULL)                                                  /* check handle */
     {
@@ -6233,7 +6358,7 @@ uint8_t sx1262_write_read_reg(sx1262_handle_t *handle, uint8_t *in_buf, uint32_t
         return 3;                                                        /* return error */
     }
     
-    if (handle->spi_write_read(in_buf, in_len, out_buf, out_len) != 0)   /* spi read */
+    if (handle->spi_write_read(ctx, in_buf, in_len, out_buf, out_len) != 0)   /* spi read */
     {
         return 1;                                                        /* return error */
     }

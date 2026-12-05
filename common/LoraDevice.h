@@ -17,4 +17,5 @@ uint8_t lora_irq_handler(LoraInstance *inst);                 // 包一层 sx126
 uint8_t lora_set_idle(LoraInstance *inst);                    // standby
 int16_t lora_get_rssi(LoraInstance *inst);                    // 读上次RSSI
 int8_t  lora_get_snr(LoraInstance *inst);                     // 读上次SNR
+void    lora_bind_ops(LoraInstance *inst);            // 按 inst->chip 绑定 ops 表(初始化时调用一次)
 #endif //LORACOPY_LORADEVICE_H

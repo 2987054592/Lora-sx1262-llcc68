@@ -66,16 +66,17 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user sources here
     sx1262/src/driver_sx1262.c
     sx1262/interface/driver_sx1262_interface_template.c
-    sx1262/example/driver_sx1262_lora.c
+    # sx1262/example/driver_sx1262_lora.c 已剔除:厂商示例代码,未适配 ctx 签名,工程无引用
     llcc68/src/driver_llcc68.c
     llcc68/interface/driver_llcc68_interface_template.c
-    llcc68/example/driver_llcc68_lora.c
+    # llcc68/example/driver_llcc68_lora.c 已剔除:同上
     lr1121/interface/driver_lr1121_interface_template.c
     lr1121/lora_lr1121_map.c)
 
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined include paths
+    ${CMAKE_CURRENT_SOURCE_DIR}/common
     ${CMAKE_CURRENT_SOURCE_DIR}/sx1262/src
     ${CMAKE_CURRENT_SOURCE_DIR}/sx1262/interface
     ${CMAKE_CURRENT_SOURCE_DIR}/sx1262/example
