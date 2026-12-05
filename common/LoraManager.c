@@ -695,7 +695,12 @@ static void lora_report_hit(LoraInstance *inst, uint8_t phase, uint16_t idx,
         case LORA_PHASE_GUARD:   type = AP_PACKET_GUARD_RSP;   break;
         default:                 type = AP_PACKET_CAD_RSP;     break;
     }
-    EthTcpSendPacket(type, (const uint8_t *)&hit, sizeof(hit));
+    /* 信封: RX 成功命中=success/kind=1；CAD 命中但 RX 无帧=失败/kind=2(超时)，
+     * payload 仍带 hit，UI 记为"未确认命中"。 */
+    EthTcpSendPacket(type,
+                     (kind == 1) ? AP_RESULT_SUCCESS : AP_RESULT_FAILURE,
+                     (kind == 1) ? AP_KIND_RX_HIT : AP_KIND_TIMEOUT,
+                     (const uint8_t *)&hit, sizeof(hit));
 }
 
 /* 通用步进:消费一次业务通知(CAD 事件 / RX 事件 / 软超时空转) */
@@ -764,7 +769,7 @@ static void lora_rt_step(LoraInstance *inst) {
                 lora_host_fill_stat(inst, 1, &st);   /* 1=任务结束汇总 */
                 st.result   = 1;                     /* 1=异常结束 */
                 st.err_code = 6;                     /* 6=芯片卡死(连续 CAD 超时) */
-                EthTcpSendPacket(AP_PACKET_TASK_FINISHED, (const uint8_t *)&st, sizeof(st));
+                ETH_SEND_STAT(AP_PACKET_TASK_FINISHED, st);
                 lora_host_preempt_current(inst);     /* 统一清理:STANDBY + 清残留事件/通知 */
             } else {
                 lora_rt_fire(inst);
@@ -845,7 +850,7 @@ static void lora_rt_finish(LoraInstance *inst) {
     /* 上位机逐命令驱动:模式自然结束只停不停带,并上报一次汇总快照 */
     lora_ap_stat_t st;
     lora_host_fill_stat(inst, 1, &st); /* 1=模式结束汇总 */
-    EthTcpSendPacket(AP_PACKET_TASK_FINISHED, (const uint8_t *)&st, sizeof(st));
+    ETH_SEND_STAT(AP_PACKET_TASK_FINISHED, st);
     /* 结束清理与 STOP/TX_STOP 对齐(旧版只清 runtime 字段,是切换卡死根因):
      * 不回 STANDBY、不清残留事件/通知的话,IDLE 分支会拿残留事件误重挂
      * 连续 RX,芯片长期挂 RX,后续 TX 在非 STANDBY 态写参数 -> SPI 竞争卡死 */
@@ -1332,7 +1337,7 @@ static void lora_tx_step(LoraInstance *inst) {
             st.result   = 1;                        /* 1=失败 */
             st.err_code = 6;                        /* 6=TX 超时 */
             st.tick_ms  = HAL_GetTick();
-            EthTcpSendPacket(AP_PACKET_TX_STOP_RSP, (const uint8_t *)&st, sizeof(st));
+            ETH_SEND_TXSTAT(AP_PACKET_TX_STOP_RSP, st);
         }
         rt->irq_status = 0;
         return;
