@@ -152,6 +152,8 @@ uint8_t LoraInit(void) {
      * 且 LibDriver 的 init 会检查回调非空;TX 侧不会真正收到包) */
     s_sx1262_inst.chip     = LORA_CHIP_SX1262;
     s_llcc68_inst.chip     = LORA_CHIP_LLCC68;
+    lora_bind_ops(&s_sx1262_inst);   /* 必须在 lora_driver_bind 之前:bind 走 inst->ops */
+    lora_bind_ops(&s_llcc68_inst);
     s_sx1262_inst.callBack = lora_sx1262_rx_callback;
     s_llcc68_inst.callBack = lora_llcc68_rx_callback;
 
@@ -629,12 +631,12 @@ static void lora_rt_step(LoraInstance *inst) {
                 uint8_t  st8 = 0xFF;
                 uint16_t fl  = 0xFFFF, de = 0xFFFF;
                 if (inst->chip == LORA_CHIP_LLCC68) {
-                    llcc68_get_status((llcc68_handle_t *)inst->context, &st8);
-                    llcc68_get_irq_status((llcc68_handle_t *)inst->context, &fl);
-                    llcc68_get_device_errors((llcc68_handle_t *)inst->context, &de);
+                    llcc68_get_status(&inst->ctx, &st8);
+                    llcc68_get_irq_status(&inst->ctx, &fl);
+                    llcc68_get_device_errors(&inst->ctx, &de);
                 } else {
-                    sx1262_get_status((sx1262_handle_t *)inst->context, &st8);
-                    sx1262_get_irq_status((sx1262_handle_t *)inst->context, &fl);
+                    sx1262_get_status(&inst->ctx, &st8);
+                    sx1262_get_irq_status(&inst->ctx, &fl);
                 }
                 printf("[%s] idx=%u CAD TIMEOUT x%u st=0x%02X(mode=%u) flags=0x%04X devErr=0x%04X\r\n",
                        pname, (unsigned)cur_idx, (unsigned)s_cad_to_cnt[inst->id],

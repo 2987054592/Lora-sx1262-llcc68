@@ -376,21 +376,23 @@ typedef enum
 /**
  * @brief sx1262 handle structure definition
  */
+#include "lora_if_ctx.h"
+
 typedef struct sx1262_handle_s
 {
-    uint8_t (*reset_gpio_init)(void);                                     /**< point to a reset_gpio_init function address */
-    uint8_t (*reset_gpio_deinit)(void);                                   /**< point to a reset_gpio_deinit function address */
-    uint8_t (*reset_gpio_write)(uint8_t value);                           /**< point to a reset_gpio_write function address */
-    uint8_t (*busy_gpio_init)(void);                                      /**< point to a busy_gpio_init function address */
-    uint8_t (*busy_gpio_deinit)(void);                                    /**< point to a busy_gpio_deinit function address */
-    uint8_t (*busy_gpio_read)(uint8_t *value);                            /**< point to a busy_gpio_read function address */
-    uint8_t (*spi_init)(void);                                            /**< point to a spi_init function address */
-    uint8_t (*spi_deinit)(void);                                          /**< point to a spi_deinit function address */
-    uint8_t (*spi_write_read)(uint8_t *in_buf, uint32_t in_len,
+    uint8_t (*reset_gpio_init)(lora_if_ctx_t *ctx);                                     /**< point to a reset_gpio_init function address */
+    uint8_t (*reset_gpio_deinit)(lora_if_ctx_t *ctx);                                   /**< point to a reset_gpio_deinit function address */
+    uint8_t (*reset_gpio_write)(lora_if_ctx_t *ctx, uint8_t value);                           /**< point to a reset_gpio_write function address */
+    uint8_t (*busy_gpio_init)(lora_if_ctx_t *ctx);                                      /**< point to a busy_gpio_init function address */
+    uint8_t (*busy_gpio_deinit)(lora_if_ctx_t *ctx);                                    /**< point to a busy_gpio_deinit function address */
+    uint8_t (*busy_gpio_read)(lora_if_ctx_t *ctx, uint8_t *value);                            /**< point to a busy_gpio_read function address */
+    uint8_t (*spi_init)(lora_if_ctx_t *ctx);                                            /**< point to a spi_init function address */
+    uint8_t (*spi_deinit)(lora_if_ctx_t *ctx);                                          /**< point to a spi_deinit function address */
+    uint8_t (*spi_write_read)(lora_if_ctx_t *ctx, uint8_t *in_buf, uint32_t in_len,
                               uint8_t *out_buf, uint32_t out_len);        /**< point to a spi_write_read function address */
-    void (*delay_ms)(uint32_t ms);                                        /**< point to a delay_ms function address */
-    void (*debug_print)(const char *const fmt, ...);                      /**< point to a debug_print function address */
-    void (*receive_callback)(uint16_t type,
+    void (*delay_ms)(lora_if_ctx_t *ctx, uint32_t ms);                                        /**< point to a delay_ms function address */
+    void (*debug_print)(lora_if_ctx_t *ctx, const char *const fmt, ...);                      /**< point to a debug_print function address */
+    void (*receive_callback)(lora_if_ctx_t *ctx, uint16_t type,
                              uint8_t *buf, uint16_t len);                 /**< point to a receive_callback function address */
     uint8_t inited;                                                       /**< inited flag */
     uint8_t tx_done;                                                      /**< tx done flag */
@@ -564,7 +566,7 @@ uint8_t sx1262_info(sx1262_info_t *info);
  *            - 3 handle is not initialized
  * @note      none
  */
-uint8_t sx1262_irq_handler(sx1262_handle_t *handle);
+uint8_t sx1262_irq_handler(lora_if_ctx_t *ctx);
 
 /**
  * @brief     initialize the chip
@@ -579,7 +581,7 @@ uint8_t sx1262_irq_handler(sx1262_handle_t *handle);
  *            - 6 reset chip failed
  * @note      none
  */
-uint8_t sx1262_init(sx1262_handle_t *handle);
+uint8_t sx1262_init(lora_if_ctx_t *ctx);
 
 /**
  * @brief     close the chip
@@ -595,7 +597,7 @@ uint8_t sx1262_init(sx1262_handle_t *handle);
  *            - 7 reset gpio deinit failed
  * @note      none
  */
-uint8_t sx1262_deinit(sx1262_handle_t *handle);
+uint8_t sx1262_deinit(lora_if_ctx_t *ctx);
 
 /**
  * @brief     send the lora data
@@ -619,7 +621,7 @@ uint8_t sx1262_deinit(sx1262_handle_t *handle);
  *            - 7 unknown result
  * @note      none
  */
-uint8_t sx1262_lora_transmit(sx1262_handle_t *handle, sx1262_clock_source_t standby_src,
+uint8_t sx1262_lora_transmit(lora_if_ctx_t *ctx, sx1262_clock_source_t standby_src,
                              uint16_t preamble_length, sx1262_lora_header_t header_type,
                              sx1262_lora_crc_type_t crc_type, sx1262_bool_t invert_iq_enable,
                              uint8_t *buf, uint16_t len, uint32_t us);
@@ -637,7 +639,7 @@ uint8_t sx1262_lora_transmit(sx1262_handle_t *handle, sx1262_clock_source_t stan
  *             - 5 cad timeout
  * @note       none
  */
-uint8_t sx1262_lora_cad(sx1262_handle_t *handle, sx1262_bool_t *enable);
+uint8_t sx1262_lora_cad(lora_if_ctx_t *ctx, sx1262_bool_t *enable);
 
 /**
  * @brief     enter to the single receive mode
@@ -651,7 +653,7 @@ uint8_t sx1262_lora_cad(sx1262_handle_t *handle, sx1262_bool_t *enable);
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_single_receive(sx1262_handle_t *handle, double us);
+uint8_t sx1262_single_receive(lora_if_ctx_t *ctx, double us);
 
 /**
  * @brief     enter to the continuous receive mode
@@ -664,7 +666,7 @@ uint8_t sx1262_single_receive(sx1262_handle_t *handle, double us);
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_continuous_receive(sx1262_handle_t *handle);
+uint8_t sx1262_continuous_receive(lora_if_ctx_t *ctx);
 
 /**
  * @brief     write the register
@@ -680,7 +682,7 @@ uint8_t sx1262_continuous_receive(sx1262_handle_t *handle);
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_write_register(sx1262_handle_t *handle, uint16_t reg, uint8_t *buf, uint16_t len);
+uint8_t sx1262_write_register(lora_if_ctx_t *ctx, uint16_t reg, uint8_t *buf, uint16_t len);
 
 /**
  * @brief      read the register
@@ -696,7 +698,7 @@ uint8_t sx1262_write_register(sx1262_handle_t *handle, uint16_t reg, uint8_t *bu
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_read_register(sx1262_handle_t *handle, uint16_t reg, uint8_t *buf, uint16_t len);
+uint8_t sx1262_read_register(lora_if_ctx_t *ctx, uint16_t reg, uint8_t *buf, uint16_t len);
 
 /**
  * @brief     write the buffer
@@ -712,7 +714,7 @@ uint8_t sx1262_read_register(sx1262_handle_t *handle, uint16_t reg, uint8_t *buf
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_write_buffer(sx1262_handle_t *handle, uint8_t offset, uint8_t *buf, uint16_t len);
+uint8_t sx1262_write_buffer(lora_if_ctx_t *ctx, uint8_t offset, uint8_t *buf, uint16_t len);
 
 /**
  * @brief      read the buffer
@@ -728,7 +730,7 @@ uint8_t sx1262_write_buffer(sx1262_handle_t *handle, uint8_t offset, uint8_t *bu
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_read_buffer(sx1262_handle_t *handle, uint8_t offset, uint8_t *buf, uint16_t len);
+uint8_t sx1262_read_buffer(lora_if_ctx_t *ctx, uint8_t offset, uint8_t *buf, uint16_t len);
 
 /**
  * @brief      check the packet error
@@ -740,7 +742,7 @@ uint8_t sx1262_read_buffer(sx1262_handle_t *handle, uint8_t offset, uint8_t *buf
  *             - 3 handle is not initialized
  * @note       none
  */
-uint8_t sx1262_check_packet_error(sx1262_handle_t *handle, sx1262_bool_t *enable);
+uint8_t sx1262_check_packet_error(lora_if_ctx_t *ctx, sx1262_bool_t *enable);
 
 /**
  * @brief     enter to the sleep mode
@@ -755,7 +757,7 @@ uint8_t sx1262_check_packet_error(sx1262_handle_t *handle, sx1262_bool_t *enable
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_sleep(sx1262_handle_t *handle, sx1262_start_mode_t mode, sx1262_bool_t rtc_wake_up_enable);
+uint8_t sx1262_set_sleep(lora_if_ctx_t *ctx, sx1262_start_mode_t mode, sx1262_bool_t rtc_wake_up_enable);
 
 /**
  * @brief     enter to the standby mode
@@ -769,7 +771,7 @@ uint8_t sx1262_set_sleep(sx1262_handle_t *handle, sx1262_start_mode_t mode, sx12
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_standby(sx1262_handle_t *handle, sx1262_clock_source_t src);
+uint8_t sx1262_set_standby(lora_if_ctx_t *ctx, sx1262_clock_source_t src);
 
 /**
  * @brief     enter to the frequency synthesis mode
@@ -782,7 +784,7 @@ uint8_t sx1262_set_standby(sx1262_handle_t *handle, sx1262_clock_source_t src);
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_frequency_synthesis(sx1262_handle_t *handle);
+uint8_t sx1262_set_frequency_synthesis(lora_if_ctx_t *ctx);
 
 /**
  * @brief     enter to the tx mode
@@ -796,7 +798,7 @@ uint8_t sx1262_set_frequency_synthesis(sx1262_handle_t *handle);
  *            - 4 chip is busy
  * @note      0x000000 means timeout disable, tx single mode
  */
-uint8_t sx1262_set_tx(sx1262_handle_t *handle, uint32_t timeout);
+uint8_t sx1262_set_tx(lora_if_ctx_t *ctx, uint32_t timeout);
 
 /**
  * @brief     enter to the rx mode
@@ -811,7 +813,7 @@ uint8_t sx1262_set_tx(sx1262_handle_t *handle, uint32_t timeout);
  * @note      0x000000 means timeout disable, rx single mode
  *            0xFFFFFF means rx continuous mode
  */
-uint8_t sx1262_set_rx(sx1262_handle_t *handle, uint32_t timeout);
+uint8_t sx1262_set_rx(lora_if_ctx_t *ctx, uint32_t timeout);
 
 /**
  * @brief      convert the timeout to the register raw data
@@ -824,7 +826,7 @@ uint8_t sx1262_set_rx(sx1262_handle_t *handle, uint32_t timeout);
  *             - 3 handle is not initialized
  * @note       none
  */
-uint8_t sx1262_timeout_convert_to_register(sx1262_handle_t *handle, double us, uint32_t *reg);
+uint8_t sx1262_timeout_convert_to_register(lora_if_ctx_t *ctx, double us, uint32_t *reg);
 
 /**
  * @brief      convert the register raw data to the timeout
@@ -837,7 +839,7 @@ uint8_t sx1262_timeout_convert_to_register(sx1262_handle_t *handle, double us, u
  *             - 3 handle is not initialized
  * @note       none
  */
-uint8_t sx1262_timeout_convert_to_data(sx1262_handle_t *handle, uint32_t reg, double *us);
+uint8_t sx1262_timeout_convert_to_data(lora_if_ctx_t *ctx, uint32_t reg, double *us);
 
 /**
  * @brief     stop timer on preamble
@@ -851,7 +853,7 @@ uint8_t sx1262_timeout_convert_to_data(sx1262_handle_t *handle, uint32_t reg, do
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_stop_timer_on_preamble(sx1262_handle_t *handle, sx1262_bool_t enable);
+uint8_t sx1262_set_stop_timer_on_preamble(lora_if_ctx_t *ctx, sx1262_bool_t enable);
 
 /**
  * @brief     set the rx duty cycle
@@ -866,7 +868,7 @@ uint8_t sx1262_set_stop_timer_on_preamble(sx1262_handle_t *handle, sx1262_bool_t
  *            - 4 chip is busy
  * @note      t_preamble + t_header <= 2 * rx_period + sleep_period
  */
-uint8_t sx1262_set_rx_duty_cycle(sx1262_handle_t *handle, uint32_t rx_period, uint32_t sleep_period);
+uint8_t sx1262_set_rx_duty_cycle(lora_if_ctx_t *ctx, uint32_t rx_period, uint32_t sleep_period);
 
 /**
  * @brief     run the cad
@@ -879,7 +881,7 @@ uint8_t sx1262_set_rx_duty_cycle(sx1262_handle_t *handle, uint32_t rx_period, ui
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_cad(sx1262_handle_t *handle);
+uint8_t sx1262_set_cad(lora_if_ctx_t *ctx);
 
 /**
  * @brief     enter to the tx continuous wave mode
@@ -892,7 +894,7 @@ uint8_t sx1262_set_cad(sx1262_handle_t *handle);
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_tx_continuous_wave(sx1262_handle_t *handle);
+uint8_t sx1262_set_tx_continuous_wave(lora_if_ctx_t *ctx);
 
 /**
  * @brief     enter to the tx infinite preamble mode
@@ -905,7 +907,7 @@ uint8_t sx1262_set_tx_continuous_wave(sx1262_handle_t *handle);
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_tx_infinite_preamble(sx1262_handle_t *handle);
+uint8_t sx1262_set_tx_infinite_preamble(lora_if_ctx_t *ctx);
 
 /**
  * @brief     set the regulator_mode
@@ -919,7 +921,7 @@ uint8_t sx1262_set_tx_infinite_preamble(sx1262_handle_t *handle);
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_regulator_mode(sx1262_handle_t *handle, sx1262_regulator_mode_t mode);
+uint8_t sx1262_set_regulator_mode(lora_if_ctx_t *ctx, sx1262_regulator_mode_t mode);
 
 /**
  * @brief     set the calibration settings
@@ -933,7 +935,7 @@ uint8_t sx1262_set_regulator_mode(sx1262_handle_t *handle, sx1262_regulator_mode
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_calibration(sx1262_handle_t *handle, uint8_t settings);
+uint8_t sx1262_set_calibration(lora_if_ctx_t *ctx, uint8_t settings);
 
 /**
  * @brief     set the calibration image frequency
@@ -948,7 +950,7 @@ uint8_t sx1262_set_calibration(sx1262_handle_t *handle, uint8_t settings);
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_calibration_image(sx1262_handle_t *handle, uint8_t freq1, uint8_t freq2);
+uint8_t sx1262_set_calibration_image(lora_if_ctx_t *ctx, uint8_t freq1, uint8_t freq2);
 
 /**
  * @brief     set the pa config
@@ -963,7 +965,7 @@ uint8_t sx1262_set_calibration_image(sx1262_handle_t *handle, uint8_t freq1, uin
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_pa_config(sx1262_handle_t *handle, uint8_t pa_duty_cycle, uint8_t hp_max);
+uint8_t sx1262_set_pa_config(lora_if_ctx_t *ctx, uint8_t pa_duty_cycle, uint8_t hp_max);
 
 /**
  * @brief     set the rx tx fallback mode
@@ -977,7 +979,7 @@ uint8_t sx1262_set_pa_config(sx1262_handle_t *handle, uint8_t pa_duty_cycle, uin
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_rx_tx_fallback_mode(sx1262_handle_t *handle, sx1262_rx_tx_fallback_mode_t mode);
+uint8_t sx1262_set_rx_tx_fallback_mode(lora_if_ctx_t *ctx, sx1262_rx_tx_fallback_mode_t mode);
 
 /**
  * @brief     set the dio irq params
@@ -994,7 +996,7 @@ uint8_t sx1262_set_rx_tx_fallback_mode(sx1262_handle_t *handle, sx1262_rx_tx_fal
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_dio_irq_params(sx1262_handle_t *handle, uint16_t irq_mask, uint16_t dio1_mask,
+uint8_t sx1262_set_dio_irq_params(lora_if_ctx_t *ctx, uint16_t irq_mask, uint16_t dio1_mask,
                                   uint16_t dio2_mask, uint16_t dio3_mask);
 
 /**
@@ -1009,7 +1011,7 @@ uint8_t sx1262_set_dio_irq_params(sx1262_handle_t *handle, uint16_t irq_mask, ui
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_irq_status(sx1262_handle_t *handle, uint16_t *status);
+uint8_t sx1262_get_irq_status(lora_if_ctx_t *ctx, uint16_t *status);
 
 /**
  * @brief     clear the irq status
@@ -1023,7 +1025,7 @@ uint8_t sx1262_get_irq_status(sx1262_handle_t *handle, uint16_t *status);
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_clear_irq_status(sx1262_handle_t *handle, uint16_t clear_irq_param);
+uint8_t sx1262_clear_irq_status(lora_if_ctx_t *ctx, uint16_t clear_irq_param);
 
 /**
  * @brief     set dio2 as rf switch ctrl
@@ -1037,7 +1039,7 @@ uint8_t sx1262_clear_irq_status(sx1262_handle_t *handle, uint16_t clear_irq_para
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_dio2_as_rf_switch_ctrl(sx1262_handle_t *handle, sx1262_bool_t enable);
+uint8_t sx1262_set_dio2_as_rf_switch_ctrl(lora_if_ctx_t *ctx, sx1262_bool_t enable);
 
 /**
  * @brief     set dio3 as tcxo ctrl
@@ -1052,7 +1054,7 @@ uint8_t sx1262_set_dio2_as_rf_switch_ctrl(sx1262_handle_t *handle, sx1262_bool_t
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_dio3_as_tcxo_ctrl(sx1262_handle_t *handle, sx1262_tcxo_voltage_t voltage, uint32_t delay);
+uint8_t sx1262_set_dio3_as_tcxo_ctrl(lora_if_ctx_t *ctx, sx1262_tcxo_voltage_t voltage, uint32_t delay);
 
 /**
  * @brief      convert the frequency to the register raw data
@@ -1065,7 +1067,7 @@ uint8_t sx1262_set_dio3_as_tcxo_ctrl(sx1262_handle_t *handle, sx1262_tcxo_voltag
  *             - 3 handle is not initialized
  * @note       none
  */
-uint8_t sx1262_frequency_convert_to_register(sx1262_handle_t *handle, uint32_t freq, uint32_t *reg);
+uint8_t sx1262_frequency_convert_to_register(lora_if_ctx_t *ctx, uint32_t freq, uint32_t *reg);
 
 /**
  * @brief      convert the register raw data to the frequency
@@ -1078,7 +1080,7 @@ uint8_t sx1262_frequency_convert_to_register(sx1262_handle_t *handle, uint32_t f
  *             - 3 handle is not initialized
  * @note       none
  */
-uint8_t sx1262_frequency_convert_to_data(sx1262_handle_t *handle, uint32_t reg, uint32_t *freq);
+uint8_t sx1262_frequency_convert_to_data(lora_if_ctx_t *ctx, uint32_t reg, uint32_t *freq);
 
 /**
  * @brief     set the rf frequency
@@ -1092,7 +1094,7 @@ uint8_t sx1262_frequency_convert_to_data(sx1262_handle_t *handle, uint32_t reg, 
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_rf_frequency(sx1262_handle_t *handle, uint32_t reg);
+uint8_t sx1262_set_rf_frequency(lora_if_ctx_t *ctx, uint32_t reg);
 
 /**
  * @brief     set the packet type
@@ -1106,7 +1108,7 @@ uint8_t sx1262_set_rf_frequency(sx1262_handle_t *handle, uint32_t reg);
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_packet_type(sx1262_handle_t *handle, sx1262_packet_type_t type);
+uint8_t sx1262_set_packet_type(lora_if_ctx_t *ctx, sx1262_packet_type_t type);
 
 /**
  * @brief      get the packet type
@@ -1120,7 +1122,7 @@ uint8_t sx1262_set_packet_type(sx1262_handle_t *handle, sx1262_packet_type_t typ
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_packet_type(sx1262_handle_t *handle, sx1262_packet_type_t *type);
+uint8_t sx1262_get_packet_type(lora_if_ctx_t *ctx, sx1262_packet_type_t *type);
 
 /**
  * @brief     set the tx params
@@ -1135,7 +1137,7 @@ uint8_t sx1262_get_packet_type(sx1262_handle_t *handle, sx1262_packet_type_t *ty
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_tx_params(sx1262_handle_t *handle, int8_t dbm, sx1262_ramp_time_t t);
+uint8_t sx1262_set_tx_params(lora_if_ctx_t *ctx, int8_t dbm, sx1262_ramp_time_t t);
 
 /**
  * @brief     set the modulation params in GFSK mode
@@ -1152,7 +1154,7 @@ uint8_t sx1262_set_tx_params(sx1262_handle_t *handle, int8_t dbm, sx1262_ramp_ti
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_gfsk_modulation_params(sx1262_handle_t *handle, uint32_t br, sx1262_gfsk_pulse_shape_t shape, 
+uint8_t sx1262_set_gfsk_modulation_params(lora_if_ctx_t *ctx, uint32_t br, sx1262_gfsk_pulse_shape_t shape, 
                                           sx1262_gfsk_bandwidth_t bw, uint32_t fdev);
 
 /**
@@ -1166,7 +1168,7 @@ uint8_t sx1262_set_gfsk_modulation_params(sx1262_handle_t *handle, uint32_t br, 
  *             - 3 handle is not initialized
  * @note       none
  */
-uint8_t sx1262_gfsk_bit_rate_convert_to_register(sx1262_handle_t *handle, uint32_t br, uint32_t *reg);
+uint8_t sx1262_gfsk_bit_rate_convert_to_register(lora_if_ctx_t *ctx, uint32_t br, uint32_t *reg);
 
 /**
  * @brief      convert the register raw data to the bit rate
@@ -1179,7 +1181,7 @@ uint8_t sx1262_gfsk_bit_rate_convert_to_register(sx1262_handle_t *handle, uint32
  *             - 3 handle is not initialized
  * @note       none
  */
-uint8_t sx1262_gfsk_bit_rate_convert_to_data(sx1262_handle_t *handle, uint32_t reg, uint32_t *br);
+uint8_t sx1262_gfsk_bit_rate_convert_to_data(lora_if_ctx_t *ctx, uint32_t reg, uint32_t *br);
 
 /**
  * @brief      convert the frequency deviation to the register raw data
@@ -1192,7 +1194,7 @@ uint8_t sx1262_gfsk_bit_rate_convert_to_data(sx1262_handle_t *handle, uint32_t r
  *             - 3 handle is not initialized
  * @note       none
  */
-uint8_t sx1262_gfsk_frequency_deviation_convert_to_register(sx1262_handle_t *handle, uint32_t freq, uint32_t *reg);
+uint8_t sx1262_gfsk_frequency_deviation_convert_to_register(lora_if_ctx_t *ctx, uint32_t freq, uint32_t *reg);
 
 /**
  * @brief      convert the register raw data to the frequency deviation
@@ -1205,7 +1207,7 @@ uint8_t sx1262_gfsk_frequency_deviation_convert_to_register(sx1262_handle_t *han
  *             - 3 handle is not initialized
  * @note       none
  */
-uint8_t sx1262_gfsk_frequency_deviation_convert_to_data(sx1262_handle_t *handle, uint32_t reg, uint32_t *freq);
+uint8_t sx1262_gfsk_frequency_deviation_convert_to_data(lora_if_ctx_t *ctx, uint32_t reg, uint32_t *freq);
 
 /**
  * @brief     set the modulation params in LoRa mode
@@ -1222,7 +1224,7 @@ uint8_t sx1262_gfsk_frequency_deviation_convert_to_data(sx1262_handle_t *handle,
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_lora_modulation_params(sx1262_handle_t *handle, sx1262_lora_sf_t sf, sx1262_lora_bandwidth_t bw, 
+uint8_t sx1262_set_lora_modulation_params(lora_if_ctx_t *ctx, sx1262_lora_sf_t sf, sx1262_lora_bandwidth_t bw, 
                                           sx1262_lora_cr_t cr, sx1262_bool_t low_data_rate_optimize_enable);
 
 /**
@@ -1245,7 +1247,7 @@ uint8_t sx1262_set_lora_modulation_params(sx1262_handle_t *handle, sx1262_lora_s
  *            - 5 sync word length is over 0x40
  * @note      none
  */
-uint8_t sx1262_set_gfsk_packet_params(sx1262_handle_t *handle, uint16_t preamble_length,
+uint8_t sx1262_set_gfsk_packet_params(lora_if_ctx_t *ctx, uint16_t preamble_length,
                                       sx1262_gfsk_preamble_detector_length_t detector_length,
                                       uint8_t sync_word_length, sx1262_gfsk_addr_filter_t filter,
                                       sx1262_gfsk_packet_type_t packet_type, uint8_t payload_length,
@@ -1267,7 +1269,7 @@ uint8_t sx1262_set_gfsk_packet_params(sx1262_handle_t *handle, uint16_t preamble
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_lora_packet_params(sx1262_handle_t *handle, uint16_t preamble_length,
+uint8_t sx1262_set_lora_packet_params(lora_if_ctx_t *ctx, uint16_t preamble_length,
                                       sx1262_lora_header_t header_type, uint8_t payload_length,
                                       sx1262_lora_crc_type_t crc_type, sx1262_bool_t invert_iq_enable);
 
@@ -1287,7 +1289,7 @@ uint8_t sx1262_set_lora_packet_params(sx1262_handle_t *handle, uint16_t preamble
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_cad_params(sx1262_handle_t *handle, sx1262_lora_cad_symbol_num_t num,
+uint8_t sx1262_set_cad_params(lora_if_ctx_t *ctx, sx1262_lora_cad_symbol_num_t num,
                               uint8_t cad_det_peak, uint8_t cad_det_min, sx1262_lora_cad_exit_mode_t mode,
                               uint32_t timeout);
 
@@ -1304,7 +1306,7 @@ uint8_t sx1262_set_cad_params(sx1262_handle_t *handle, sx1262_lora_cad_symbol_nu
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_buffer_base_address(sx1262_handle_t *handle, uint8_t tx_base_addr, uint8_t rx_base_addr);
+uint8_t sx1262_set_buffer_base_address(lora_if_ctx_t *ctx, uint8_t tx_base_addr, uint8_t rx_base_addr);
 
 /**
  * @brief     set the lora symbol number timeout
@@ -1318,7 +1320,7 @@ uint8_t sx1262_set_buffer_base_address(sx1262_handle_t *handle, uint8_t tx_base_
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_lora_symb_num_timeout(sx1262_handle_t *handle, uint8_t symb_num);
+uint8_t sx1262_set_lora_symb_num_timeout(lora_if_ctx_t *ctx, uint8_t symb_num);
 
 /**
  * @brief      get the status
@@ -1332,7 +1334,7 @@ uint8_t sx1262_set_lora_symb_num_timeout(sx1262_handle_t *handle, uint8_t symb_n
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_status(sx1262_handle_t *handle, uint8_t *status);
+uint8_t sx1262_get_status(lora_if_ctx_t *ctx, uint8_t *status);
 
 /**
  * @brief      get the rx buffer status
@@ -1347,7 +1349,7 @@ uint8_t sx1262_get_status(sx1262_handle_t *handle, uint8_t *status);
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_rx_buffer_status(sx1262_handle_t *handle, uint8_t *payload_length_rx, uint8_t *rx_start_buffer_pointer);
+uint8_t sx1262_get_rx_buffer_status(lora_if_ctx_t *ctx, uint8_t *payload_length_rx, uint8_t *rx_start_buffer_pointer);
 
 /**
  * @brief      get the packet status in GFSK mode
@@ -1365,7 +1367,7 @@ uint8_t sx1262_get_rx_buffer_status(sx1262_handle_t *handle, uint8_t *payload_le
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_gfsk_packet_status(sx1262_handle_t *handle, uint8_t *rx_status, uint8_t *rssi_sync_raw,
+uint8_t sx1262_get_gfsk_packet_status(lora_if_ctx_t *ctx, uint8_t *rx_status, uint8_t *rssi_sync_raw,
                                       uint8_t *rssi_avg_raw, float *rssi_sync, float *rssi_avg);
 
 /**
@@ -1385,7 +1387,7 @@ uint8_t sx1262_get_gfsk_packet_status(sx1262_handle_t *handle, uint8_t *rx_statu
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_lora_packet_status(sx1262_handle_t *handle, uint8_t *rssi_pkt_raw, int8_t *snr_pkt_raw,
+uint8_t sx1262_get_lora_packet_status(lora_if_ctx_t *ctx, uint8_t *rssi_pkt_raw, int8_t *snr_pkt_raw,
                                       uint8_t *signal_rssi_pkt_raw, float *rssi_pkt, float *snr_pkt, float *signal_rssi_pkt);
 
 /**
@@ -1401,7 +1403,7 @@ uint8_t sx1262_get_lora_packet_status(sx1262_handle_t *handle, uint8_t *rssi_pkt
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_instantaneous_rssi(sx1262_handle_t *handle, uint8_t *rssi_inst_raw, float *rssi_inst);
+uint8_t sx1262_get_instantaneous_rssi(lora_if_ctx_t *ctx, uint8_t *rssi_inst_raw, float *rssi_inst);
 
 /**
  * @brief      get the stats
@@ -1417,7 +1419,7 @@ uint8_t sx1262_get_instantaneous_rssi(sx1262_handle_t *handle, uint8_t *rssi_ins
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_stats(sx1262_handle_t *handle, uint16_t *pkt_received, uint16_t *pkt_crc_error, uint16_t *pkt_length_header_error);
+uint8_t sx1262_get_stats(lora_if_ctx_t *ctx, uint16_t *pkt_received, uint16_t *pkt_crc_error, uint16_t *pkt_length_header_error);
 
 /**
  * @brief     reset the stats
@@ -1433,7 +1435,7 @@ uint8_t sx1262_get_stats(sx1262_handle_t *handle, uint16_t *pkt_received, uint16
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_reset_stats(sx1262_handle_t *handle, uint16_t pkt_received, uint16_t pkt_crc_error, uint16_t pkt_length_header_error);
+uint8_t sx1262_reset_stats(lora_if_ctx_t *ctx, uint16_t pkt_received, uint16_t pkt_crc_error, uint16_t pkt_length_header_error);
 
 /**
  * @brief      get the device errors
@@ -1447,7 +1449,7 @@ uint8_t sx1262_reset_stats(sx1262_handle_t *handle, uint16_t pkt_received, uint1
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_device_errors(sx1262_handle_t *handle, uint16_t *op_error);
+uint8_t sx1262_get_device_errors(lora_if_ctx_t *ctx, uint16_t *op_error);
 
 /**
  * @brief     clear the device errors
@@ -1460,7 +1462,7 @@ uint8_t sx1262_get_device_errors(sx1262_handle_t *handle, uint16_t *op_error);
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_clear_device_errors(sx1262_handle_t *handle);
+uint8_t sx1262_clear_device_errors(lora_if_ctx_t *ctx);
 
 /**
  * @}
@@ -1485,7 +1487,7 @@ uint8_t sx1262_clear_device_errors(sx1262_handle_t *handle);
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_fsk_whitening_initial_value(sx1262_handle_t *handle, uint16_t value);
+uint8_t sx1262_set_fsk_whitening_initial_value(lora_if_ctx_t *ctx, uint16_t value);
 
 /**
  * @brief      get the whitening initial value in FSK mode
@@ -1499,7 +1501,7 @@ uint8_t sx1262_set_fsk_whitening_initial_value(sx1262_handle_t *handle, uint16_t
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_fsk_whitening_initial_value(sx1262_handle_t *handle, uint16_t *value);
+uint8_t sx1262_get_fsk_whitening_initial_value(lora_if_ctx_t *ctx, uint16_t *value);
 
 /**
  * @brief     set the crc initial value in FSK mode
@@ -1513,7 +1515,7 @@ uint8_t sx1262_get_fsk_whitening_initial_value(sx1262_handle_t *handle, uint16_t
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_fsk_crc_initical_value(sx1262_handle_t *handle, uint16_t value);
+uint8_t sx1262_set_fsk_crc_initical_value(lora_if_ctx_t *ctx, uint16_t value);
 
 /**
  * @brief      get the crc initical value in FSK mode
@@ -1527,7 +1529,7 @@ uint8_t sx1262_set_fsk_crc_initical_value(sx1262_handle_t *handle, uint16_t valu
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_fsk_crc_initical_value(sx1262_handle_t *handle, uint16_t *value);
+uint8_t sx1262_get_fsk_crc_initical_value(lora_if_ctx_t *ctx, uint16_t *value);
 
 /**
  * @brief     set the crc polynomial value in FSK mode
@@ -1541,7 +1543,7 @@ uint8_t sx1262_get_fsk_crc_initical_value(sx1262_handle_t *handle, uint16_t *val
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_fsk_crc_polynomial_value(sx1262_handle_t *handle, uint16_t value);
+uint8_t sx1262_set_fsk_crc_polynomial_value(lora_if_ctx_t *ctx, uint16_t value);
 
 /**
  * @brief      get the crc polynomial value in FSK mode
@@ -1555,7 +1557,7 @@ uint8_t sx1262_set_fsk_crc_polynomial_value(sx1262_handle_t *handle, uint16_t va
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_fsk_crc_polynomial_value(sx1262_handle_t *handle, uint16_t *value);
+uint8_t sx1262_get_fsk_crc_polynomial_value(lora_if_ctx_t *ctx, uint16_t *value);
 
 /**
  * @brief     set the sync word in FSK mode
@@ -1569,7 +1571,7 @@ uint8_t sx1262_get_fsk_crc_polynomial_value(sx1262_handle_t *handle, uint16_t *v
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_fsk_sync_word(sx1262_handle_t *handle, uint8_t sync_word[8]);
+uint8_t sx1262_set_fsk_sync_word(lora_if_ctx_t *ctx, uint8_t sync_word[8]);
 
 /**
  * @brief      get the sync word in FSK mode
@@ -1583,7 +1585,7 @@ uint8_t sx1262_set_fsk_sync_word(sx1262_handle_t *handle, uint8_t sync_word[8]);
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_fsk_sync_word(sx1262_handle_t *handle, uint8_t sync_word[8]);
+uint8_t sx1262_get_fsk_sync_word(lora_if_ctx_t *ctx, uint8_t sync_word[8]);
 
 /**
  * @brief     set the node address in FSK mode
@@ -1597,7 +1599,7 @@ uint8_t sx1262_get_fsk_sync_word(sx1262_handle_t *handle, uint8_t sync_word[8]);
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_fsk_node_address(sx1262_handle_t *handle, uint8_t addr);
+uint8_t sx1262_set_fsk_node_address(lora_if_ctx_t *ctx, uint8_t addr);
 
 /**
  * @brief      get the node address in FSK mode
@@ -1611,7 +1613,7 @@ uint8_t sx1262_set_fsk_node_address(sx1262_handle_t *handle, uint8_t addr);
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_fsk_node_address(sx1262_handle_t *handle, uint8_t *addr);
+uint8_t sx1262_get_fsk_node_address(lora_if_ctx_t *ctx, uint8_t *addr);
 
 /**
  * @brief     set the broadcast address in FSK mode
@@ -1625,7 +1627,7 @@ uint8_t sx1262_get_fsk_node_address(sx1262_handle_t *handle, uint8_t *addr);
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_fsk_broadcast_address(sx1262_handle_t *handle, uint8_t addr);
+uint8_t sx1262_set_fsk_broadcast_address(lora_if_ctx_t *ctx, uint8_t addr);
 
 /**
  * @brief      get the broadcast address in FSK mode
@@ -1639,7 +1641,7 @@ uint8_t sx1262_set_fsk_broadcast_address(sx1262_handle_t *handle, uint8_t addr);
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_fsk_broadcast_address(sx1262_handle_t *handle, uint8_t *addr);
+uint8_t sx1262_get_fsk_broadcast_address(lora_if_ctx_t *ctx, uint8_t *addr);
 
 /**
  * @brief     set the iq polarity
@@ -1653,7 +1655,7 @@ uint8_t sx1262_get_fsk_broadcast_address(sx1262_handle_t *handle, uint8_t *addr)
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_iq_polarity(sx1262_handle_t *handle, uint8_t setup);
+uint8_t sx1262_set_iq_polarity(lora_if_ctx_t *ctx, uint8_t setup);
 
 /**
  * @brief      get the iq polarity
@@ -1667,7 +1669,7 @@ uint8_t sx1262_set_iq_polarity(sx1262_handle_t *handle, uint8_t setup);
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_iq_polarity(sx1262_handle_t *handle, uint8_t *setup);
+uint8_t sx1262_get_iq_polarity(lora_if_ctx_t *ctx, uint8_t *setup);
 
 /**
  * @brief     set the lora sync word
@@ -1681,7 +1683,7 @@ uint8_t sx1262_get_iq_polarity(sx1262_handle_t *handle, uint8_t *setup);
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_lora_sync_word(sx1262_handle_t *handle, uint16_t sync_word);
+uint8_t sx1262_set_lora_sync_word(lora_if_ctx_t *ctx, uint16_t sync_word);
 
 /**
  * @brief      get the lora sync word
@@ -1695,7 +1697,7 @@ uint8_t sx1262_set_lora_sync_word(sx1262_handle_t *handle, uint16_t sync_word);
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_lora_sync_word(sx1262_handle_t *handle, uint16_t *sync_word);
+uint8_t sx1262_get_lora_sync_word(lora_if_ctx_t *ctx, uint16_t *sync_word);
 
 /**
  * @brief      get the random number
@@ -1709,7 +1711,7 @@ uint8_t sx1262_get_lora_sync_word(sx1262_handle_t *handle, uint16_t *sync_word);
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_random_number(sx1262_handle_t *handle, uint32_t *r);
+uint8_t sx1262_get_random_number(lora_if_ctx_t *ctx, uint32_t *r);
 
 /**
  * @brief     set the tx modulation
@@ -1723,7 +1725,7 @@ uint8_t sx1262_get_random_number(sx1262_handle_t *handle, uint32_t *r);
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_tx_modulation(sx1262_handle_t *handle, uint8_t modulation);
+uint8_t sx1262_set_tx_modulation(lora_if_ctx_t *ctx, uint8_t modulation);
 
 /**
  * @brief      get the tx modulation
@@ -1737,7 +1739,7 @@ uint8_t sx1262_set_tx_modulation(sx1262_handle_t *handle, uint8_t modulation);
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_tx_modulation(sx1262_handle_t *handle, uint8_t *modulation);
+uint8_t sx1262_get_tx_modulation(lora_if_ctx_t *ctx, uint8_t *modulation);
 
 /**
  * @brief     set the rx gain
@@ -1751,7 +1753,7 @@ uint8_t sx1262_get_tx_modulation(sx1262_handle_t *handle, uint8_t *modulation);
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_rx_gain(sx1262_handle_t *handle, uint8_t gain);
+uint8_t sx1262_set_rx_gain(lora_if_ctx_t *ctx, uint8_t gain);
 
 /**
  * @brief      get the rx gain
@@ -1765,7 +1767,7 @@ uint8_t sx1262_set_rx_gain(sx1262_handle_t *handle, uint8_t gain);
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_rx_gain(sx1262_handle_t *handle, uint8_t *gain);
+uint8_t sx1262_get_rx_gain(lora_if_ctx_t *ctx, uint8_t *gain);
 
 /**
  * @brief     set the tx clamp config
@@ -1779,7 +1781,7 @@ uint8_t sx1262_get_rx_gain(sx1262_handle_t *handle, uint8_t *gain);
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_tx_clamp_config(sx1262_handle_t *handle, uint8_t config);
+uint8_t sx1262_set_tx_clamp_config(lora_if_ctx_t *ctx, uint8_t config);
 
 /**
  * @brief      get the tx clamp config
@@ -1793,7 +1795,7 @@ uint8_t sx1262_set_tx_clamp_config(sx1262_handle_t *handle, uint8_t config);
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_tx_clamp_config(sx1262_handle_t *handle, uint8_t *config);
+uint8_t sx1262_get_tx_clamp_config(lora_if_ctx_t *ctx, uint8_t *config);
 
 /**
  * @brief     set the ocp
@@ -1807,7 +1809,7 @@ uint8_t sx1262_get_tx_clamp_config(sx1262_handle_t *handle, uint8_t *config);
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_ocp(sx1262_handle_t *handle, uint8_t ocp);
+uint8_t sx1262_set_ocp(lora_if_ctx_t *ctx, uint8_t ocp);
 
 /**
  * @brief      get the ocp
@@ -1821,7 +1823,7 @@ uint8_t sx1262_set_ocp(sx1262_handle_t *handle, uint8_t ocp);
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_ocp(sx1262_handle_t *handle, uint8_t *ocp);
+uint8_t sx1262_get_ocp(lora_if_ctx_t *ctx, uint8_t *ocp);
 
 /**
  * @brief     set the rtc control
@@ -1835,7 +1837,7 @@ uint8_t sx1262_get_ocp(sx1262_handle_t *handle, uint8_t *ocp);
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_rtc_control(sx1262_handle_t *handle, uint8_t control);
+uint8_t sx1262_set_rtc_control(lora_if_ctx_t *ctx, uint8_t control);
 
 /**
  * @brief      get the rtc control
@@ -1849,7 +1851,7 @@ uint8_t sx1262_set_rtc_control(sx1262_handle_t *handle, uint8_t control);
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_rtc_control(sx1262_handle_t *handle, uint8_t *control);
+uint8_t sx1262_get_rtc_control(lora_if_ctx_t *ctx, uint8_t *control);
 
 /**
  * @brief     set the xta trim
@@ -1863,7 +1865,7 @@ uint8_t sx1262_get_rtc_control(sx1262_handle_t *handle, uint8_t *control);
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_xta_trim(sx1262_handle_t *handle, uint8_t trim);
+uint8_t sx1262_set_xta_trim(lora_if_ctx_t *ctx, uint8_t trim);
 
 /**
  * @brief      get the xta trim
@@ -1877,7 +1879,7 @@ uint8_t sx1262_set_xta_trim(sx1262_handle_t *handle, uint8_t trim);
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_xta_trim(sx1262_handle_t *handle, uint8_t *trim);
+uint8_t sx1262_get_xta_trim(lora_if_ctx_t *ctx, uint8_t *trim);
 
 /**
  * @brief     set the xtb trim
@@ -1891,7 +1893,7 @@ uint8_t sx1262_get_xta_trim(sx1262_handle_t *handle, uint8_t *trim);
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_xtb_trim(sx1262_handle_t *handle, uint8_t trim);
+uint8_t sx1262_set_xtb_trim(lora_if_ctx_t *ctx, uint8_t trim);
 
 /**
  * @brief      get the xtb trim
@@ -1905,7 +1907,7 @@ uint8_t sx1262_set_xtb_trim(sx1262_handle_t *handle, uint8_t trim);
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_xtb_trim(sx1262_handle_t *handle, uint8_t *trim);
+uint8_t sx1262_get_xtb_trim(lora_if_ctx_t *ctx, uint8_t *trim);
 
 /**
  * @brief     set the dio3 output
@@ -1919,7 +1921,7 @@ uint8_t sx1262_get_xtb_trim(sx1262_handle_t *handle, uint8_t *trim);
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_dio3_output_control(sx1262_handle_t *handle, uint8_t control);
+uint8_t sx1262_set_dio3_output_control(lora_if_ctx_t *ctx, uint8_t control);
 
 /**
  * @brief      get the dio3 output
@@ -1933,7 +1935,7 @@ uint8_t sx1262_set_dio3_output_control(sx1262_handle_t *handle, uint8_t control)
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_dio3_output_control(sx1262_handle_t *handle, uint8_t *control);
+uint8_t sx1262_get_dio3_output_control(lora_if_ctx_t *ctx, uint8_t *control);
 
 /**
  * @brief     set the event mask
@@ -1947,7 +1949,7 @@ uint8_t sx1262_get_dio3_output_control(sx1262_handle_t *handle, uint8_t *control
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_event_mask(sx1262_handle_t *handle, uint8_t mask);
+uint8_t sx1262_set_event_mask(lora_if_ctx_t *ctx, uint8_t mask);
 
 /**
  * @brief      get the event mask
@@ -1961,7 +1963,7 @@ uint8_t sx1262_set_event_mask(sx1262_handle_t *handle, uint8_t mask);
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_event_mask(sx1262_handle_t *handle, uint8_t *mask);
+uint8_t sx1262_get_event_mask(lora_if_ctx_t *ctx, uint8_t *mask);
 
 /**
  * @brief     set the dio output enable
@@ -1975,7 +1977,7 @@ uint8_t sx1262_get_event_mask(sx1262_handle_t *handle, uint8_t *mask);
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_dio_output_enable(sx1262_handle_t *handle, uint8_t enable);
+uint8_t sx1262_set_dio_output_enable(lora_if_ctx_t *ctx, uint8_t enable);
 
 /**
  * @brief      get the dio output enable
@@ -1989,7 +1991,7 @@ uint8_t sx1262_set_dio_output_enable(sx1262_handle_t *handle, uint8_t enable);
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_dio_output_enable(sx1262_handle_t *handle, uint8_t *enable);
+uint8_t sx1262_get_dio_output_enable(lora_if_ctx_t *ctx, uint8_t *enable);
 
 /**
  * @brief     set the dio input enable
@@ -2003,7 +2005,7 @@ uint8_t sx1262_get_dio_output_enable(sx1262_handle_t *handle, uint8_t *enable);
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_dio_input_enable(sx1262_handle_t *handle, uint8_t enable);
+uint8_t sx1262_set_dio_input_enable(lora_if_ctx_t *ctx, uint8_t enable);
 
 /**
  * @brief      get the dio input enable
@@ -2017,7 +2019,7 @@ uint8_t sx1262_set_dio_input_enable(sx1262_handle_t *handle, uint8_t enable);
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_dio_input_enable(sx1262_handle_t *handle, uint8_t *enable);
+uint8_t sx1262_get_dio_input_enable(lora_if_ctx_t *ctx, uint8_t *enable);
 
 /**
  * @brief     set the pull up control
@@ -2031,7 +2033,7 @@ uint8_t sx1262_get_dio_input_enable(sx1262_handle_t *handle, uint8_t *enable);
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_pull_up_control(sx1262_handle_t *handle, uint8_t control);
+uint8_t sx1262_set_pull_up_control(lora_if_ctx_t *ctx, uint8_t control);
 
 /**
  * @brief      get the pull up control
@@ -2045,7 +2047,7 @@ uint8_t sx1262_set_pull_up_control(sx1262_handle_t *handle, uint8_t control);
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_pull_up_control(sx1262_handle_t *handle, uint8_t *control);
+uint8_t sx1262_get_pull_up_control(lora_if_ctx_t *ctx, uint8_t *control);
 
 /**
  * @brief     set the pull down control
@@ -2059,7 +2061,7 @@ uint8_t sx1262_get_pull_up_control(sx1262_handle_t *handle, uint8_t *control);
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_pull_down_control(sx1262_handle_t *handle, uint8_t control);
+uint8_t sx1262_set_pull_down_control(lora_if_ctx_t *ctx, uint8_t control);
 
 /**
  * @brief      get the pull down control
@@ -2073,7 +2075,7 @@ uint8_t sx1262_set_pull_down_control(sx1262_handle_t *handle, uint8_t control);
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_pull_down_control(sx1262_handle_t *handle, uint8_t *control);
+uint8_t sx1262_get_pull_down_control(lora_if_ctx_t *ctx, uint8_t *control);
 
 /**
  * @brief     set fhss hopping enable
@@ -2087,7 +2089,7 @@ uint8_t sx1262_get_pull_down_control(sx1262_handle_t *handle, uint8_t *control);
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_fhss_hopping_enable(sx1262_handle_t *handle, uint8_t enable);
+uint8_t sx1262_set_fhss_hopping_enable(lora_if_ctx_t *ctx, uint8_t enable);
 
 /**
  * @brief      get fhss hopping enable
@@ -2101,7 +2103,7 @@ uint8_t sx1262_set_fhss_hopping_enable(sx1262_handle_t *handle, uint8_t enable);
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_fhss_hopping_enable(sx1262_handle_t *handle, uint8_t *enable);
+uint8_t sx1262_get_fhss_hopping_enable(lora_if_ctx_t *ctx, uint8_t *enable);
 
 /**
  * @brief     set fhss packet length
@@ -2115,7 +2117,7 @@ uint8_t sx1262_get_fhss_hopping_enable(sx1262_handle_t *handle, uint8_t *enable)
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_fhss_packet_length(sx1262_handle_t *handle, uint8_t len);
+uint8_t sx1262_set_fhss_packet_length(lora_if_ctx_t *ctx, uint8_t len);
 
 /**
  * @brief      get fhss packet length
@@ -2129,7 +2131,7 @@ uint8_t sx1262_set_fhss_packet_length(sx1262_handle_t *handle, uint8_t len);
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_fhss_packet_length(sx1262_handle_t *handle, uint8_t *len);
+uint8_t sx1262_get_fhss_packet_length(lora_if_ctx_t *ctx, uint8_t *len);
 
 /**
  * @brief     set fhss nb hopping blocks
@@ -2143,7 +2145,7 @@ uint8_t sx1262_get_fhss_packet_length(sx1262_handle_t *handle, uint8_t *len);
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_fhss_nb_hopping_blocks(sx1262_handle_t *handle, uint8_t n);
+uint8_t sx1262_set_fhss_nb_hopping_blocks(lora_if_ctx_t *ctx, uint8_t n);
 
 /**
  * @brief      get fhss nb hopping blocks
@@ -2157,7 +2159,7 @@ uint8_t sx1262_set_fhss_nb_hopping_blocks(sx1262_handle_t *handle, uint8_t n);
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_fhss_nb_hopping_blocks(sx1262_handle_t *handle, uint8_t *n);
+uint8_t sx1262_get_fhss_nb_hopping_blocks(lora_if_ctx_t *ctx, uint8_t *n);
 
 /**
  * @brief     set fhss freq0 symbols
@@ -2171,7 +2173,7 @@ uint8_t sx1262_get_fhss_nb_hopping_blocks(sx1262_handle_t *handle, uint8_t *n);
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_fhss_symbols_freq0(sx1262_handle_t *handle, uint16_t num);
+uint8_t sx1262_set_fhss_symbols_freq0(lora_if_ctx_t *ctx, uint16_t num);
 
 /**
  * @brief      get fhss freq0 symbols
@@ -2185,7 +2187,7 @@ uint8_t sx1262_set_fhss_symbols_freq0(sx1262_handle_t *handle, uint16_t num);
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_fhss_symbols_freq0(sx1262_handle_t *handle, uint16_t *num);
+uint8_t sx1262_get_fhss_symbols_freq0(lora_if_ctx_t *ctx, uint16_t *num);
 
 /**
  * @brief     set fhss freq0
@@ -2199,7 +2201,7 @@ uint8_t sx1262_get_fhss_symbols_freq0(sx1262_handle_t *handle, uint16_t *num);
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_fhss_freq0(sx1262_handle_t *handle, uint32_t freq);
+uint8_t sx1262_set_fhss_freq0(lora_if_ctx_t *ctx, uint32_t freq);
 
 /**
  * @brief      get fhss freq0
@@ -2213,7 +2215,7 @@ uint8_t sx1262_set_fhss_freq0(sx1262_handle_t *handle, uint32_t freq);
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_fhss_freq0(sx1262_handle_t *handle, uint32_t *freq);
+uint8_t sx1262_get_fhss_freq0(lora_if_ctx_t *ctx, uint32_t *freq);
 
 /**
  * @brief     set fhss freq15 symbols
@@ -2227,7 +2229,7 @@ uint8_t sx1262_get_fhss_freq0(sx1262_handle_t *handle, uint32_t *freq);
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_fhss_symbols_freq15(sx1262_handle_t *handle, uint16_t num);
+uint8_t sx1262_set_fhss_symbols_freq15(lora_if_ctx_t *ctx, uint16_t num);
 
 /**
  * @brief      get fhss freq15 symbols
@@ -2241,7 +2243,7 @@ uint8_t sx1262_set_fhss_symbols_freq15(sx1262_handle_t *handle, uint16_t num);
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_fhss_symbols_freq15(sx1262_handle_t *handle, uint16_t *num);
+uint8_t sx1262_get_fhss_symbols_freq15(lora_if_ctx_t *ctx, uint16_t *num);
 
 /**
  * @brief     set fhss freq15
@@ -2255,7 +2257,7 @@ uint8_t sx1262_get_fhss_symbols_freq15(sx1262_handle_t *handle, uint16_t *num);
  *            - 4 chip is busy
  * @note      none
  */
-uint8_t sx1262_set_fhss_freq15(sx1262_handle_t *handle, uint32_t freq);
+uint8_t sx1262_set_fhss_freq15(lora_if_ctx_t *ctx, uint32_t freq);
 
 /**
  * @brief      get fhss freq15
@@ -2269,7 +2271,7 @@ uint8_t sx1262_set_fhss_freq15(sx1262_handle_t *handle, uint32_t freq);
  *             - 4 chip is busy
  * @note       none
  */
-uint8_t sx1262_get_fhss_freq15(sx1262_handle_t *handle, uint32_t *freq);
+uint8_t sx1262_get_fhss_freq15(lora_if_ctx_t *ctx, uint32_t *freq);
 
 /**
  * @}
@@ -2296,7 +2298,7 @@ uint8_t sx1262_get_fhss_freq15(sx1262_handle_t *handle, uint32_t *freq);
  *             - 3 handle is not initialized
  * @note       none
  */
-uint8_t sx1262_write_read_reg(sx1262_handle_t *handle, uint8_t *in_buf, uint32_t in_len,
+uint8_t sx1262_write_read_reg(lora_if_ctx_t *ctx, uint8_t *in_buf, uint32_t in_len,
                               uint8_t *out_buf, uint32_t out_len);
 
 /**

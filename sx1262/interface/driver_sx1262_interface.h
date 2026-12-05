@@ -58,7 +58,7 @@ extern "C"{
  *         - 1 spi init failed
  * @note   none
  */
-uint8_t sx1262_interface_spi_init(void);
+uint8_t sx1262_interface_spi_init(lora_if_ctx_t *ctx);
 
 /**
  * @brief  interface spi bus deinit
@@ -67,7 +67,7 @@ uint8_t sx1262_interface_spi_init(void);
  *         - 1 spi deinit failed
  * @note   none
  */
-uint8_t sx1262_interface_spi_deinit(void);
+uint8_t sx1262_interface_spi_deinit(lora_if_ctx_t *ctx);
 
 /**
  * @brief      interface spi bus write read
@@ -80,7 +80,7 @@ uint8_t sx1262_interface_spi_deinit(void);
  *             - 1 write read failed
  * @note       none
  */
-uint8_t sx1262_interface_spi_write_read(uint8_t *in_buf, uint32_t in_len,
+uint8_t sx1262_interface_spi_write_read(lora_if_ctx_t *ctx, uint8_t *in_buf, uint32_t in_len,
                                         uint8_t *out_buf, uint32_t out_len);
 
 /**
@@ -90,7 +90,7 @@ uint8_t sx1262_interface_spi_write_read(uint8_t *in_buf, uint32_t in_len,
  *         - 1 init failed
  * @note   none
  */
-uint8_t sx1262_interface_reset_gpio_init(void);
+uint8_t sx1262_interface_reset_gpio_init(lora_if_ctx_t *ctx);
 
 /**
  * @brief  interface reset gpio deinit
@@ -99,7 +99,7 @@ uint8_t sx1262_interface_reset_gpio_init(void);
  *         - 1 deinit failed
  * @note   none
  */
-uint8_t sx1262_interface_reset_gpio_deinit(void);
+uint8_t sx1262_interface_reset_gpio_deinit(lora_if_ctx_t *ctx);
 
 /**
  * @brief     interface reset gpio write
@@ -109,7 +109,7 @@ uint8_t sx1262_interface_reset_gpio_deinit(void);
  *            - 1 write failed
  * @note      none
  */
-uint8_t sx1262_interface_reset_gpio_write(uint8_t data);
+uint8_t sx1262_interface_reset_gpio_write(lora_if_ctx_t *ctx, uint8_t data);
 
 /**
  * @brief  interface busy gpio init
@@ -118,7 +118,7 @@ uint8_t sx1262_interface_reset_gpio_write(uint8_t data);
  *         - 1 init failed
  * @note   none
  */
-uint8_t sx1262_interface_busy_gpio_init(void);
+uint8_t sx1262_interface_busy_gpio_init(lora_if_ctx_t *ctx);
 
 /**
  * @brief  interface busy gpio deinit
@@ -127,7 +127,7 @@ uint8_t sx1262_interface_busy_gpio_init(void);
  *         - 1 deinit failed
  * @note   none
  */
-uint8_t sx1262_interface_busy_gpio_deinit(void);
+uint8_t sx1262_interface_busy_gpio_deinit(lora_if_ctx_t *ctx);
 
 /**
  * @brief      interface busy gpio read
@@ -137,21 +137,21 @@ uint8_t sx1262_interface_busy_gpio_deinit(void);
  *             - 1 read failed
  * @note       none
  */
-uint8_t sx1262_interface_busy_gpio_read(uint8_t *value);
+uint8_t sx1262_interface_busy_gpio_read(lora_if_ctx_t *ctx, uint8_t *value);
 
 /**
  * @brief     interface delay ms
  * @param[in] ms time
  * @note      none
  */
-void sx1262_interface_delay_ms(uint32_t ms);
+void sx1262_interface_delay_ms(lora_if_ctx_t *ctx, uint32_t ms);
 
 /**
  * @brief     interface print format data
  * @param[in] fmt format data
  * @note      none
  */
-void sx1262_interface_debug_print(const char *const fmt, ...);
+void sx1262_interface_debug_print(lora_if_ctx_t *ctx, const char *const fmt, ...);
 
 /**
  * @brief     interface receive callback
@@ -160,14 +160,7 @@ void sx1262_interface_debug_print(const char *const fmt, ...);
  * @param[in] len buffer length
  * @note      none
  */
-void sx1262_interface_receive_callback(uint16_t type, uint8_t *buf, uint16_t len);
-
-/**
- * @brief     interface set instance
- * @param[in] *inst pointer to a LoraInstance
- * @note      none
- */
-void sx1262_interface_set_instance(LoraInstance *inst);
+void sx1262_interface_receive_callback(lora_if_ctx_t *ctx, uint16_t type, uint8_t *buf, uint16_t len);
 
 /**
  * @}
