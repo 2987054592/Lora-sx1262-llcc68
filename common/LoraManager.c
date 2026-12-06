@@ -574,6 +574,18 @@ static void lora_report_hit(LoraInstance *inst, uint8_t phase, uint16_t idx,
     hit.last_seen_ms = res->last_seen_ms;
     hit.round_cnt   = rt->round_hits;   /* 当前任务累计 RX 成功次数(每收到一帧 +1) */
 
+    /* P0#4:原样透传本次 RX 事件位图 + 原始负载。
+     * kind=1(RX 成功):data 有效;kind=2(未解出帧):data_len=0,数据区补 0。
+     * 调用现场 rx_active_buf/rx_len/irq_status 均为最新(消费清零在 lora_rt_step 末尾)。 */
+    hit.tag      = rt->irq_status;
+    hit.data_len = (kind == 1) ? rt->rx_len : 0;
+    if (hit.data_len > (uint8_t)sizeof(hit.data)) {
+        hit.data_len = (uint8_t)sizeof(hit.data);
+    }
+    if (hit.data_len != 0) {
+        memcpy(hit.data, rt->rx_active_buf, hit.data_len);
+    }
+
     ap_lora_packet_type_t type;
     switch (phase) {
         case LORA_PHASE_MONITOR: type = AP_PACKET_MONITOR_RSP; break;

@@ -348,6 +348,16 @@ typedef struct {
 } lora_ap_stat_t;          /* 定长 30B */
 #pragma pack(pop)
 
+/* 通道状态返回(定长 121B):CH_STATUS_RSP 携带,整板全芯片状态一次拉取
+ * 结构:1B channel_count + 4 个 stat 快照(固定 4 槽位,与"原 4 通道"对齐)
+ * 空槽/未挂载芯片:chip=0 表示无芯片,上位机按 channel_count 与 ch[].chip 过滤。 */
+#pragma pack(push, 1)
+typedef struct {
+    uint8_t channel_count;      /* 本板实际通道/芯片数(当前:2) */
+    lora_ap_stat_t ch[4];       /* 每通道快照:chip 字段区分芯片(1=SX1262 5=LLCC68) */
+} lora_ap_ch_status_t;         /* 定长 1+4*30=121B */
+#pragma pack(pop)
+
 /* 命中上报(26字节定长):只报告命中,CAD/MONITOR/GUARD 三个 RSP 共用
  * chip 放首位:上位机据此区分命中来自哪个芯片。 */
 #pragma pack(push, 1)
@@ -369,7 +379,13 @@ typedef struct {
     uint8_t  frame_cnt;    /* 该命中项累计确认帧数 */
     uint32_t last_seen_ms; /* 最近命中时刻 ms */
     uint16_t round_cnt;    /* 当前任务累计 RX 成功次数(每收到一帧 +1,非轮数) */
-} lora_ap_hit_t;           /* 定长 26B */
+
+    /* ===== P0#4 扩展:原始负载 + tag(irq 标志位图) ===== */
+    uint16_t tag;          /* 本次 RX 事件位图原样透传(与芯片 IRQ 位义一致):
+                            *   RX_DONE/CRC_ERR/HEADER_ERR/TIMEOUT/CAD_DETECTED... */
+    uint8_t  data_len;     /* 原始负载字节数(≤LORA_TX_PAYLOAD_MAX);kind=2 未解出帧时为 0 */
+    uint8_t  data[LORA_TX_PAYLOAD_MAX]; /* 原始负载(定长, 未满补 0) */
+} lora_ap_hit_t;           /* 定长 26+2+1+32=61B */
 #pragma pack(pop)
 
 /* ============================ 运行时（与实例双向指针互指，1:1） ============================ */

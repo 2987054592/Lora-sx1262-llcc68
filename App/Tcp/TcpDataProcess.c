@@ -123,7 +123,26 @@ static void ApDispatch(ap_lora_packet_type_t type, const uint8_t *payload, uint1
             }
             break;
         }
-        case AP_PACKET_CH_STATUS_REQ:     /* TODO */ break;
+        case AP_PACKET_CH_STATUS_REQ: {
+            /* 查询整板芯片状态:无 payload,回固定 4 槽位快照(CH_STATUS_RSP)
+             * 依次填充本板芯片号 1=SX1262、5=LLCC68,空槽 chip=0 由 memset 兜底。 */
+            lora_ap_ch_status_t st;
+            LoraInstance       *inst;
+            const uint8_t       chips[4] = { 1, 5, 0xFF, 0xFF }; /* 固定 4 槽位,0xFF=空 */
+            uint8_t             i, n = 0;
+
+            memset(&st, 0, sizeof(st));
+            for (i = 0; i < 4; i++) {
+                if (chips[i] == 0xFF) break;
+                inst = lora_get_by_chip(chips[i]);
+                if (inst != NULL) {
+                    lora_host_fill_stat(inst, 0, &st.ch[n++]);
+                }
+            }
+            st.channel_count = n;
+            ETH_SEND_DATA(AP_PACKET_CH_STATUS_RSP, &st, sizeof(st));
+            break;
+        }
         case AP_PACKET_CAD_CFG_REQ: {
             /* CAD 参数配置:作用于所选芯片,后续所有 CAD 任务沿用。
              * 返回 CAD_CFG_RSP + lora_ap_stat_t(快照) */
