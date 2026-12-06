@@ -511,5 +511,75 @@ typedef struct
     uint16_t         Length;           /**< 整个packet数据长度 */
     ap_lora_packet_type_t PacketType;       /**< 数据包类型：send rev ota log/ 其他类型 */
 } AP_HEADER;
+
+/* ============================ 统一上报结果信封 AP_RESULT ============================
+ * 帧布局: AP_HEADER(8B) + AP_RESULT(2B) + payload
+ * success: 0=失败, 1=成功（严格二值）
+ * kind   : 本次操作的结果类型；成功时说明成功种类，失败时说明失败原因
+ *
+ * 注意: 只用于 MCU → 上位机的上报/应答方向；上位机下发的命令帧不带 AP_RESULT。
+ * payload 长度 = AP_HEADER.Length - sizeof(AP_HEADER) - sizeof(ap_result_t)。
+ * 失败时同样带 payload（错误上下文），App 必须先判 success 再解析 payload。
+ */
+typedef enum {
+    AP_KIND_OK            = 0,   /**< 一般成功 */
+    AP_KIND_RX_HIT        = 1,   /**< RX 成功命中 */
+    AP_KIND_TIMEOUT       = 2,   /**< 超时：CAD 命中但 RX 无帧 / TX 超时 */
+    AP_KIND_INVALID_PARAM = 3,   /**< 参数非法 */
+    AP_KIND_CRC_ERROR     = 4,   /**< CRC / 校验失败 */
+    AP_KIND_FLASH_FAIL    = 5,   /**< 写 Flash 失败 */
+    AP_KIND_INVALID_CHIP  = 6,   /**< 无效芯片号 */
+    AP_KIND_CHIP_STUCK    = 7,   /**< 芯片卡死 */
+    AP_KIND_QUEUE_FULL    = 8,   /**< 上报队列满 */
+    AP_KIND_NOT_SUPPORTED = 9,   /**< 未实现 / 不支持 */
+} ap_result_kind_t;
+
+typedef enum {
+    AP_RESULT_FAILURE = 0,
+    AP_RESULT_SUCCESS = 1,
+} ap_result_success_t;
+
+#pragma pack(push, 1)
+typedef struct {
+    uint8_t success;
+    uint8_t kind;
+} ap_result_t;                    /**< 固定 2B */
+#pragma pack(pop)
+
+/* 现有 payload 里的 result/err_code 先保留，用下面两个 helper 映射成信封，
+ * 保证两者一致；等一体版上位机稳定后再删 payload 里的重复字段。 */
+static inline void ap_result_from_stat(const lora_ap_stat_t *st,
+                                       uint8_t *success, uint8_t *kind)
+{
+    if (st == NULL || st->result == 0) {
+        *success = AP_RESULT_SUCCESS;
+        *kind = AP_KIND_OK;
+        return;
+    }
+    *success = AP_RESULT_FAILURE;
+    switch (st->err_code) {
+        case 5:  *kind = AP_KIND_INVALID_CHIP; break;
+        case 6:  *kind = AP_KIND_CHIP_STUCK;   break;
+        case 1: case 2: case 3: case 4:
+        default: *kind = AP_KIND_INVALID_PARAM; break;
+    }
+}
+
+static inline void ap_result_from_tx_stat(const lora_ap_tx_stat_t *st,
+                                          uint8_t *success, uint8_t *kind)
+{
+    if (st == NULL || st->result == 0) {
+        *success = AP_RESULT_SUCCESS;
+        *kind = AP_KIND_OK;
+    } else {
+        *success = AP_RESULT_FAILURE;
+        switch (st->err_code) {
+            case 5:  *kind = AP_KIND_INVALID_CHIP; break;
+            case 6:  *kind = AP_KIND_TIMEOUT;      break;  /* TX 超时 */
+            default: *kind = AP_KIND_INVALID_PARAM; break;
+        }
+    }
+}
+
 uint32_t crc32(const uint8_t *data, uint32_t len);
 #endif //LORACOPY_LORASTRUCT_H
