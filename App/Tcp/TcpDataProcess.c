@@ -109,7 +109,20 @@ static uint16_t ApGetType(const uint8_t *b)    { return (uint16_t)b[4]; }
 static void ApDispatch(ap_lora_packet_type_t type, const uint8_t *payload, uint16_t plen) {
     printf("[CMD] type=%u len=%u\r\n", (unsigned)type, (unsigned)plen);   /* 命令追踪:复现上位机操作序列用 */
     switch (type) {
-        case AP_PACKET_DEV_INFO_REQ:      /* TODO */ break;
+        case AP_PACKET_DEV_INFO_REQ: {
+            lora_device_info_t info;
+            memset(&info, 0, sizeof(info));
+            if (!lora_device_info_get(&info)) {
+                printf("DEV_INFO_REQ FAIL\r\n");
+                /* Head 独立表达本次查询失败 */
+                ETH_SEND_ERR(AP_PACKET_DEV_INFO_RSP, AP_KIND_INVALID_PARAM);
+            } else {
+                printf("DEV_INFO_REQ OK\r\n");
+                /* Head(成功) + 纯业务负载 lora_device_info_t */
+                ETH_SEND_DATA(AP_PACKET_DEV_INFO_RSP, &info, sizeof(info));
+            }
+            break;
+        }
         case AP_PACKET_CH_STATUS_REQ:     /* TODO */ break;
         case AP_PACKET_CAD_CFG_REQ: {
             /* CAD 参数配置:作用于所选芯片,后续所有 CAD 任务沿用。
@@ -127,13 +140,18 @@ static void ApDispatch(ap_lora_packet_type_t type, const uint8_t *payload, uint1
                 printf("CAD_CFG_REQ BAD CHIP(%u)\r\n", (unsigned)req.chip);
                 st.chip     = req.chip;
                 st.kind     = 0;
-                st.err_code = 5;            /* 5=无效芯片号 */
+                st.err_code = AP_KIND_INVALID_CHIP;   /* 6=无效芯片号 */
                 st.result   = 1;
-                ETH_SEND_STAT(AP_PACKET_CAD_CFG_RSP, st);
+                ETH_SEND_ERR_DATA(AP_PACKET_CAD_CFG_RSP, st.err_code,
+                                  &st, sizeof(st));
                 break;
             }
             lora_host_cad_cfg_start(inst, &req, &st);
-            ETH_SEND_STAT(AP_PACKET_CAD_CFG_RSP, st);
+            if (st.result == 0) {
+                ETH_SEND_DATA(AP_PACKET_CAD_CFG_RSP, &st, sizeof(st));
+            } else {
+                ETH_SEND_ERR_DATA(AP_PACKET_CAD_CFG_RSP, st.err_code, &st, sizeof(st));
+            }
             break;
         }
         case AP_PACKET_CAD_REQ: {
@@ -157,13 +175,18 @@ static void ApDispatch(ap_lora_packet_type_t type, const uint8_t *payload, uint1
                 printf("CAD_REQ BAD CHIP(%u)\r\n", (unsigned)req.chip);
                 st.chip = req.chip;
                 st.kind = 0;
-                st.err_code = 5;                 /* 5=无效芯片号 */
+                st.err_code = AP_KIND_INVALID_CHIP;   /* 6=无效芯片号 */
                 st.result = 1;
-                ETH_SEND_STAT(AP_PACKET_CAD_RSP, st);
+                ETH_SEND_ERR_DATA(AP_PACKET_CAD_RSP, st.err_code,
+                                  &st, sizeof(st));
                 break;
             }
             lora_host_cad_start(inst, &req, &st);
-            ETH_SEND_STAT(AP_PACKET_CAD_RSP, st);
+            if (st.result == 0) {
+                ETH_SEND_DATA(AP_PACKET_CAD_RSP, &st, sizeof(st));
+            } else {
+                ETH_SEND_ERR_DATA(AP_PACKET_CAD_RSP, st.err_code, &st, sizeof(st));
+            }
             break;
         }
         case AP_PACKET_MONITOR_REQ: {
@@ -181,13 +204,18 @@ static void ApDispatch(ap_lora_packet_type_t type, const uint8_t *payload, uint1
                 printf("MONITOR_REQ BAD CHIP(%u)\r\n", (unsigned)req.chip);
                 st.chip = req.chip;
                 st.kind = 0;
-                st.err_code = 5;
+                st.err_code = AP_KIND_INVALID_CHIP;
                 st.result = 1;
-                ETH_SEND_STAT(AP_PACKET_MONITOR_RSP, st);
+                ETH_SEND_ERR_DATA(AP_PACKET_MONITOR_RSP, st.err_code,
+                                  &st, sizeof(st));
                 break;
             }
             lora_host_monitor_start(inst, &req, &st);
-            ETH_SEND_STAT(AP_PACKET_MONITOR_RSP, st);
+            if (st.result == 0) {
+                ETH_SEND_DATA(AP_PACKET_MONITOR_RSP, &st, sizeof(st));
+            } else {
+                ETH_SEND_ERR_DATA(AP_PACKET_MONITOR_RSP, st.err_code, &st, sizeof(st));
+            }
             break;
         }
         case AP_PACKET_GUARD_REQ: {
@@ -205,13 +233,18 @@ static void ApDispatch(ap_lora_packet_type_t type, const uint8_t *payload, uint1
                 printf("GUARD_REQ BAD CHIP(%u)\r\n", (unsigned)req.chip);
                 st.chip = req.chip;
                 st.kind = 0;
-                st.err_code = 5;
+                st.err_code = AP_KIND_INVALID_CHIP;
                 st.result = 1;
-                ETH_SEND_STAT(AP_PACKET_GUARD_RSP, st);
+                ETH_SEND_ERR_DATA(AP_PACKET_GUARD_RSP, st.err_code,
+                                  &st, sizeof(st));
                 break;
             }
             lora_host_guard_start(inst, &req, &st);
-            ETH_SEND_STAT(AP_PACKET_GUARD_RSP, st);
+            if (st.result == 0) {
+                ETH_SEND_DATA(AP_PACKET_GUARD_RSP, &st, sizeof(st));
+            } else {
+                ETH_SEND_ERR_DATA(AP_PACKET_GUARD_RSP, st.err_code, &st, sizeof(st));
+            }
             break;
         }
         case AP_PACKET_STOP_REQ: {
@@ -229,13 +262,18 @@ static void ApDispatch(ap_lora_packet_type_t type, const uint8_t *payload, uint1
                 printf("STOP_REQ BAD CHIP(%u)\r\n", (unsigned)req.chip);
                 st.chip = req.chip;
                 st.kind = 0;
-                st.err_code = 5;
+                st.err_code = AP_KIND_INVALID_CHIP;
                 st.result = 1;
-                ETH_SEND_STAT(AP_PACKET_STOP_RSP, st);
+                ETH_SEND_ERR_DATA(AP_PACKET_STOP_RSP, st.err_code,
+                                  &st, sizeof(st));
                 break;
             }
             lora_host_stop(inst, &st);
-            ETH_SEND_STAT(AP_PACKET_STOP_RSP, st);
+            if (st.result == 0) {
+                ETH_SEND_DATA(AP_PACKET_STOP_RSP, &st, sizeof(st));
+            } else {
+                ETH_SEND_ERR_DATA(AP_PACKET_STOP_RSP, st.err_code, &st, sizeof(st));
+            }
             break;
         }
 
@@ -259,14 +297,19 @@ static void ApDispatch(ap_lora_packet_type_t type, const uint8_t *payload, uint1
                 memset(&st, 0, sizeof(st));
                 st.chip     = req.chip;
                 st.kind     = 0;
-                st.err_code = 5;                 /* 5=无效芯片号 */
+                st.err_code = AP_KIND_INVALID_CHIP;   /* 6=无效芯片号 */
                 st.result   = 1;
                 st.tick_ms  = HAL_GetTick();
-                ETH_SEND_TXSTAT(AP_PACKET_TX_RSP, st);
+                ETH_SEND_ERR_DATA(AP_PACKET_TX_RSP, st.err_code,
+                                  &st, sizeof(st));
                 break;
             }
             lora_host_tx_start(inst, &req, &st);
-            ETH_SEND_TXSTAT(AP_PACKET_TX_RSP, st);
+            if (st.result == 0) {
+                ETH_SEND_DATA(AP_PACKET_TX_RSP, &st, sizeof(st));
+            } else {
+                ETH_SEND_ERR_DATA(AP_PACKET_TX_RSP, st.err_code, &st, sizeof(st));
+            }
             break;
         }
         case AP_PACKET_TX_STOP_REQ: {
@@ -285,14 +328,19 @@ static void ApDispatch(ap_lora_packet_type_t type, const uint8_t *payload, uint1
                 memset(&st, 0, sizeof(st));
                 st.chip     = req.chip;
                 st.kind     = 0;
-                st.err_code = 5;
+                st.err_code = AP_KIND_INVALID_CHIP;
                 st.result   = 1;
                 st.tick_ms  = HAL_GetTick();
-                ETH_SEND_TXSTAT(AP_PACKET_TX_STOP_RSP, st);
+                ETH_SEND_ERR_DATA(AP_PACKET_TX_STOP_RSP, st.err_code,
+                                  &st, sizeof(st));
                 break;
             }
             lora_host_tx_stop(inst, &st);
-            ETH_SEND_TXSTAT(AP_PACKET_TX_STOP_RSP, st);
+            if (st.result == 0) {
+                ETH_SEND_DATA(AP_PACKET_TX_STOP_RSP, &st, sizeof(st));
+            } else {
+                ETH_SEND_ERR_DATA(AP_PACKET_TX_STOP_RSP, st.err_code, &st, sizeof(st));
+            }
             break;
         }
 
@@ -300,29 +348,31 @@ static void ApDispatch(ap_lora_packet_type_t type, const uint8_t *payload, uint1
             /* 参考串口 0xDE: 校验 CRC -> 写 Flash -> 回复 RSP -> 重启 */
             LoraEthHeader ethHeader;
             uint8_t result = 1;                  /* 0=成功 */
-            uint8_t fail_kind = AP_KIND_OK;      /* 失败原因，进 AP_RESULT.kind */
+            uint8_t fail_code = AP_KIND_OK;      /* 失败原因，进 AP_RESULT.head */
 
             if (plen < sizeof(LoraEthHeader)) {
                 printf("SET_ETH LEN ERROR\r\n");
-                fail_kind = AP_KIND_INVALID_PARAM;
+                fail_code = AP_KIND_INVALID_PARAM;
             } else {
                 memset(&ethHeader, 0, sizeof(ethHeader));
                 memcpy(&ethHeader, payload, sizeof(LoraEthHeader));
                 if (ethHeader.crc != (uint8_t)crc32((uint8_t *)&ethHeader, sizeof(ethHeader) - 1)) {
                     printf("SET_ETH CRC ERROR\r\n");
-                    fail_kind = AP_KIND_CRC_ERROR;
+                    fail_code = AP_KIND_CRC_ERROR;
                 } else if (!FlashWriteEthData(&ethHeader)) {
                     printf("SET_ETH WRITE FAILED\r\n");
-                    fail_kind = AP_KIND_FLASH_FAIL;
+                    fail_code = AP_KIND_FLASH_FAIL;
                 } else {
                     printf("SET_ETH WRITE SUCCESS\r\n");
                     result = 0;
                 }
             }
-            /* 回 RSP: 信封给 success/kind，payload 仍保留 1 字节 result（失败也带） */
-            EthTcpSendPacket(AP_PACKET_SET_ETH_RSP,
-                             (result == 0) ? AP_RESULT_SUCCESS : AP_RESULT_FAILURE,
-                             fail_kind, &result, 1);
+            /* 回 RSP: head 给 success/errorCode，payload 仍保留 1 字节 result（失败也带） */
+            if (result == 0) {
+                ETH_SEND_DATA(AP_PACKET_SET_ETH_RSP, &result, sizeof(result));
+            } else {
+                ETH_SEND_ERR_DATA(AP_PACKET_SET_ETH_RSP, fail_code, &result, sizeof(result));
+            }
             if (result == 0) {
                 vTaskDelay(pdMS_TO_TICKS(50));   /* 让 RSP 先发出去 */
                 printf("RESTART MCU\r\n");
@@ -336,7 +386,18 @@ static void ApDispatch(ap_lora_packet_type_t type, const uint8_t *payload, uint1
             }
             break;
         }
-        case AP_PACKET_ETH_INFO_REQ:      /* TODO */ break;
+        case AP_PACKET_ETH_INFO_REQ: {
+            if (!EthCfgInit()) {
+                printf("ETH_INFO_REQ FAIL\r\n");
+                /* Head 独立表达本次查询失败 */
+                ETH_SEND_ERR(AP_PACKET_ETH_INFO_RSP, AP_KIND_INVALID_PARAM);
+            } else {
+                printf("ETH_INFO_REQ OK\r\n");
+                /* Head(成功) + 纯业务负载 LoraEthHeader */
+                ETH_SEND_DATA(AP_PACKET_ETH_INFO_RSP, &g_ethCfg, sizeof(g_ethCfg));
+            }
+            break;
+        }
 
         case AP_PACKET_OTA_HEADER_REQ:    /* TODO */ break;
         case AP_PACKET_OTA_PACKET_REQ:    /* TODO */ break;
@@ -430,7 +491,7 @@ int EthTcpRecvPacket(const uint8_t *raw, uint16_t len) {
 
 /* 进程任务向 Send 任务投递一帧(必须 ≤ 队列元素大小), 阻塞等待队列空位 */
 static int ApTxEnqueue(ap_lora_packet_type_t type,
-                       uint8_t success, uint8_t kind,
+                       uint8_t success, uint8_t error_code,
                        const uint8_t *payload, uint16_t plen) {
     const uint16_t result_len = sizeof(ap_result_t);
     if (plen > (TCP_TX_ITEM_SIZE - AP_HEADER_SIZE - result_len)) {
@@ -443,9 +504,10 @@ static int ApTxEnqueue(ap_lora_packet_type_t type,
     frame[2] = total & 0xFF;                  frame[3] = (total >> 8) & 0xFF;
     frame[4] = (uint8_t)type;                 frame[5] = 0; frame[6] = 0; frame[7] = 0;
 
-    /* AP_RESULT 信封：offset 8 = success, offset 9 = kind */
+    /* AP_RESULT Head：offset 8 = success, offset 9 = mcu0(恒0), offset 10 = errorCode */
     frame[8] = success ? AP_RESULT_SUCCESS : AP_RESULT_FAILURE;
-    frame[9] = kind;
+    frame[9] = 0;   /* mcu0 恒为 0 */
+    frame[10] = error_code;
 
     if (plen > 0 && payload != NULL) {
         memcpy(frame + AP_HEADER_SIZE + result_len, payload, plen);
@@ -513,7 +575,7 @@ void EthTcpSendTaskLoop(void) {
 }
 
 /* 供任意外部代码把数据发到网络: 拼帧入发送队列(Send 任务会送出) */
-int EthTcpSendPacket(ap_lora_packet_type_t type, uint8_t success, uint8_t kind,
+int EthTcpSendPacket(ap_lora_packet_type_t type, uint8_t success, uint8_t error_code,
                      const uint8_t *payload, uint16_t plen) {
-    return ApTxEnqueue(type, success, kind, payload, plen);
+    return ApTxEnqueue(type, success, error_code, payload, plen);
 }

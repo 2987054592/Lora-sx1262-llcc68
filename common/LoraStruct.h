@@ -323,7 +323,7 @@ typedef struct {
     uint8_t  kind;         /* 0=命令应答 */
     uint8_t  result;       /* 0=ACCEPT 1=REJECT(err_code 说明原因) */
     uint8_t  running;      /* 1=发送中 0=已停止 */
-    uint8_t  err_code;     /* 拒绝原因:0=无 1=参数非法 5=无效芯片号 */
+    uint8_t  err_code;     /* 拒绝原因:0=无 3=参数非法 6=无效芯片号(ap_result_kind_t) */
     uint32_t tx_total;     /* 累计已发总包数(停止回包=快照) */
     uint32_t tick_ms;      /* 快照时刻 ms */
 } lora_ap_tx_stat_t;       /* 定长 13B */
@@ -338,7 +338,7 @@ typedef struct {
     uint8_t  result;       /* 应答结果:0=ACCEPT 1=REJECT(err_code 说明原因) */
     uint8_t  phase;        /* 当前/终止阶段:0=IDLE 1=SCAN 2=MONITOR 3=GUARD 4=TX */
     uint8_t  running;      /* 应答后状态机是否运行(1=运行中) */
-    uint8_t  err_code;     /* 拒绝原因:0=无 1=配置非法 2=exec_times=0(无限轮仅控守可) 3=锁定序号越界 4=轮数为 0 5=无效芯片号 */
+    uint8_t  err_code;     /* 拒绝原因:0=无 3=参数非法 6=无效芯片号 7=芯片卡死(ap_result_kind_t) */
     uint32_t table_len;    /* 展开总条目(每轮) */
     uint32_t round_cnt;    /* 当前累计轮数 */
     uint32_t round_limit;  /* 轮数上限(0=无限轮) */
@@ -512,14 +512,15 @@ typedef struct
     ap_lora_packet_type_t PacketType;       /**< 数据包类型：send rev ota log/ 其他类型 */
 } AP_HEADER;
 
-/* ============================ 统一上报结果信封 AP_RESULT ============================
- * 帧布局: AP_HEADER(8B) + AP_RESULT(2B) + payload
- * success: 0=失败, 1=成功（严格二值）
- * kind   : 本次操作的结果类型；成功时说明成功种类，失败时说明失败原因
+/* ============================ 统一上报结果头 AP_RESULT ============================
+ * Head 与 payload 分离: AP_HEADER(8B) + AP_RESULT(3B) + payload
+ * success  : 本次操作是否成功, 0=失败, 1=成功（严格二值）
+ * mcu0     : MCU 标识, 当前恒为 0
+ * errorCode: 本次操作的错误/结果码(见 ap_result_kind_t)
  *
  * 注意: 只用于 MCU → 上位机的上报/应答方向；上位机下发的命令帧不带 AP_RESULT。
  * payload 长度 = AP_HEADER.Length - sizeof(AP_HEADER) - sizeof(ap_result_t)。
- * 失败时同样带 payload（错误上下文），App 必须先判 success 再解析 payload。
+ * 失败时同样可带 payload（错误上下文），App 必须先判 success 再解析 payload。
  */
 typedef enum {
     AP_KIND_OK            = 0,   /**< 一般成功 */
@@ -532,6 +533,7 @@ typedef enum {
     AP_KIND_CHIP_STUCK    = 7,   /**< 芯片卡死 */
     AP_KIND_QUEUE_FULL    = 8,   /**< 上报队列满 */
     AP_KIND_NOT_SUPPORTED = 9,   /**< 未实现 / 不支持 */
+    AP_KIND_ERROR         = 10,  /**< 通用失败(带错误上下文 payload) */
 } ap_result_kind_t;
 
 typedef enum {
@@ -541,45 +543,25 @@ typedef enum {
 
 #pragma pack(push, 1)
 typedef struct {
-    uint8_t success;
-    uint8_t kind;
-} ap_result_t;                    /**< 固定 2B */
+    uint8_t success;    /**< 本次操作是否成功: 0=失败 1=成功 */
+    uint8_t mcu0;       /**< MCU 标识, 当前恒为 0 */
+    uint8_t errorCode;  /**< 本次操作错误/结果码, 见 ap_result_kind_t */
+} ap_result_t;                     /**< 固定 3B */
 #pragma pack(pop)
 
-/* 现有 payload 里的 result/err_code 先保留，用下面两个 helper 映射成信封，
- * 保证两者一致；等一体版上位机稳定后再删 payload 里的重复字段。 */
-static inline void ap_result_from_stat(const lora_ap_stat_t *st,
-                                       uint8_t *success, uint8_t *kind)
-{
-    if (st == NULL || st->result == 0) {
-        *success = AP_RESULT_SUCCESS;
-        *kind = AP_KIND_OK;
-        return;
-    }
-    *success = AP_RESULT_FAILURE;
-    switch (st->err_code) {
-        case 5:  *kind = AP_KIND_INVALID_CHIP; break;
-        case 6:  *kind = AP_KIND_CHIP_STUCK;   break;
-        case 1: case 2: case 3: case 4:
-        default: *kind = AP_KIND_INVALID_PARAM; break;
-    }
-}
+#pragma pack(push, 1)
+typedef struct {
+    char fw_version[32];
+    uint8_t mcu_id;
+    LoraEthHeader eth_config;
+}lora_device_info_t;
+#pragma pack(pop)
 
-static inline void ap_result_from_tx_stat(const lora_ap_tx_stat_t *st,
-                                          uint8_t *success, uint8_t *kind)
-{
-    if (st == NULL || st->result == 0) {
-        *success = AP_RESULT_SUCCESS;
-        *kind = AP_KIND_OK;
-    } else {
-        *success = AP_RESULT_FAILURE;
-        switch (st->err_code) {
-            case 5:  *kind = AP_KIND_INVALID_CHIP; break;
-            case 6:  *kind = AP_KIND_TIMEOUT;      break;  /* TX 超时 */
-            default: *kind = AP_KIND_INVALID_PARAM; break;
-        }
-    }
-}
+/* DEV_INFO_RSP / ETH_INFO_RSP 的 payload 就是纯业务数据本身(lora_device_info_t /
+ * LoraEthHeader),不再包裹任何 stat/结果头 —— 本次操作状态由 AP_RESULT Head(3B) 独立承担。
+ */
+
+uint8_t lora_device_info_get(lora_device_info_t *out);
 
 uint32_t crc32(const uint8_t *data, uint32_t len);
 #endif //LORACOPY_LORASTRUCT_H
