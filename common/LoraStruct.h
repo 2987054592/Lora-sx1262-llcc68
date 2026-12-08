@@ -398,6 +398,10 @@ struct _ap_lora_runtime {
     lora_radio_t radio;         /**< 业务层认为芯片当前所在模式(CAD/RX/IDLE) */
     lora_phase_t phase;         /**< 业务阶段 */
     uint8_t      running;
+    /**< 当前任务发起命令的请求序号:启动命令(CAD/MONITOR/GUARD/TX)受理时绑定;
+     *  任务结束异步上报(TASK_FINISHED / TX超时 TX_STOP_RSP)报文回带,
+     *  供上位机把"任务完成"对账到原始发起命令。 */
+    uint16_t     req_seq;
 
     /* --- RX 接收成果(回调/IRQ 任务写入,业务任务读取)——运行态,随 runtime 走 --- */
     uint16_t rx_len;                           /**< 本次接收长度 */
@@ -525,7 +529,12 @@ typedef struct
 {
     uint16_t         MagicNumber;      /**< 数据来源标识（魔术字），用于 区分数据来源<单片机 0x5678 or上位机0x1234>*/
     uint16_t         Length;           /**< 整个packet数据长度 */
-    ap_lora_packet_type_t PacketType;       /**< 数据包类型：send rev ota log/ 其他类型 */
+    ap_lora_packet_type_t PacketType;       /**< 数据包类型：send rev ota log/ 其他类型
+                                         * 线位约定:仅低 1 字节有效;高字节(偏移5-6)复用为
+                                         * 请求序号 seq(uint16,小端),上位机组包:
+                                         *   PacketType = type | (seq << 8)
+                                         * MCU 对 REQ 即时应答回显 seq,任务完成上报回带 req_seq,
+                                         * 持续上报(命中/日志)恒 0。 */
 } AP_HEADER;
 
 /* ============================ 统一上报结果头 AP_RESULT ============================

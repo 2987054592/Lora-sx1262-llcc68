@@ -669,7 +669,8 @@ static void lora_rt_step(LoraInstance *inst) {
                 lora_host_fill_stat(inst, 1, &st);   /* 1=任务结束汇总 */
                 st.result   = 1;                     /* 1=异常结束 */
                 st.err_code = AP_KIND_CHIP_STUCK;  /* 芯片卡死(连续 CAD 超时) */
-                ETH_SEND_ERR_DATA(AP_PACKET_TASK_FINISHED, st.err_code, &st, sizeof(st));
+                ETH_SEND_ERR_DATA_SEQ(AP_PACKET_TASK_FINISHED, rt->req_seq,
+                                      st.err_code, &st, sizeof(st));
                 lora_host_preempt_current(inst);     /* 统一清理:STANDBY + 清残留事件/通知 */
             } else {
                 lora_rt_fire(inst);
@@ -751,9 +752,10 @@ static void lora_rt_finish(LoraInstance *inst) {
     lora_ap_stat_t st;
     lora_host_fill_stat(inst, 1, &st); /* 1=模式结束汇总 */
     if (st.result == 0) {
-        ETH_SEND_DATA(AP_PACKET_TASK_FINISHED, &st, sizeof(st));
+        ETH_SEND_DATA_SEQ(AP_PACKET_TASK_FINISHED, inst->rt->req_seq, &st, sizeof(st));
     } else {
-        ETH_SEND_ERR_DATA(AP_PACKET_TASK_FINISHED, st.err_code, &st, sizeof(st));
+        ETH_SEND_ERR_DATA_SEQ(AP_PACKET_TASK_FINISHED, inst->rt->req_seq,
+                              st.err_code, &st, sizeof(st));
     }
     /* 结束清理与 STOP/TX_STOP 对齐(旧版只清 runtime 字段,是切换卡死根因):
      * 不回 STANDBY、不清残留事件/通知的话,IDLE 分支会拿残留事件误重挂
@@ -891,7 +893,7 @@ static void lora_host_preempt_current(LoraInstance *inst) {
  * MONITOR/GUARD),先自动 stop 旧任务再启动 TX(与上位机"下发即覆盖"一致)。
  * 校验集中放头部:任一非法直接置 err 统一走拒绝 return(不再中途散落 return),
  * 拒绝路径只填充快照一次(result=1 + err_code)。 */
-void lora_host_tx_start(LoraInstance *inst, const lora_ap_tx_req_t *req, lora_ap_tx_stat_t *st) {
+void lora_host_tx_start(LoraInstance *inst, const lora_ap_tx_req_t *req, uint16_t req_seq, lora_ap_tx_stat_t *st) {
     ap_lora_runtime_t *rt = inst != NULL ? inst->rt : NULL;
     uint8_t err = 0;
     if (inst == NULL || rt == NULL) {
@@ -952,6 +954,7 @@ void lora_host_tx_start(LoraInstance *inst, const lora_ap_tx_req_t *req, lora_ap
     /* 登记到本芯片 runtime 的 TX 槽,由本芯片 LoraChipTask 的 lora_tx_step 持续发 */
     rt->phase           = LORA_PHASE_TX;
     rt->running         = 1;
+    rt->req_seq         = req_seq;   /* 任务归属:受理即绑定发起命令序号,超时结束上报回带 */
     rt->radio           = LORA_RADIO_IDLE;   /* 首包由 lora_tx_step 立即发出 */
     rt->tx_sent_ms      = 0;
     rt->tx_payload_len  = req->payload_len;
@@ -1040,7 +1043,7 @@ void lora_host_cad_cfg_start(LoraInstance *inst, const lora_ap_cad_cfg_req_t *re
 /* CAD 盲扫:与模拟下发同一入口(finalize 裁剪校验 + 载入 runtime)。
  * 决策点:拒绝 exec_times=0(无限轮只有控守允许)。
  * 校验集中放头部:req 空 / 表空 / 轮数非法统一走拒绝 return(单点填充快照)。 */
-void lora_host_cad_start(LoraInstance *inst, const lora_ap_cad_req_t *req, lora_ap_stat_t *st) {
+void lora_host_cad_start(LoraInstance *inst, const lora_ap_cad_req_t *req, uint16_t req_seq, lora_ap_stat_t *st) {
     lora_scan_config_t cfg = {0};
     uint16_t total = 0;
     uint8_t  err   = 0;
@@ -1070,6 +1073,7 @@ void lora_host_cad_start(LoraInstance *inst, const lora_ap_cad_req_t *req, lora_
     /* 裁剪后的配置落 runtime,启动 SCAN */
     inst->rt->dyn_cfg   = cfg;
     inst->rt->table_len = total;
+    inst->rt->req_seq   = req_seq;   /* 任务归属:受理即绑定发起命令序号,结束上报 TASK_FINISHED 回带 */
     lora_rt_scan_start(inst);
     lora_host_fill_stat(inst, 0, st);      /* 成功快照:此刻 running=1/phase=SCAN */
     st->result = 0;
@@ -1099,7 +1103,7 @@ static uint8_t lora_mg_req_validate(LoraInstance *inst, const lora_ap_mg_req_t *
 /* 重点监测:固定单点跑有限轮数。上位机直接下发完整参数集(freq/sf/bw/cr/
  * ldro/header/iq/sync_word/crc/pkt_len/exec_times),不再依赖 lock_idx 或动态表。
  * 校验集中放头部:lora_mg_req_validate 返回非 0 统一走拒绝 return(单点填充快照)。 */
-void lora_host_monitor_start(LoraInstance *inst, const lora_ap_mg_req_t *req, lora_ap_stat_t *st) {
+void lora_host_monitor_start(LoraInstance *inst, const lora_ap_mg_req_t *req, uint16_t req_seq, lora_ap_stat_t *st) {
     uint8_t err = lora_mg_req_validate(inst, req, 0);
     if (err != 0) {
         lora_host_fill_stat(inst, 0, st);  /* 拒绝快照 */
@@ -1116,6 +1120,7 @@ void lora_host_monitor_start(LoraInstance *inst, const lora_ap_mg_req_t *req, lo
     if (inst->rt->running) {                       /* 抢占旧任务(含 TX),起跑前清干净 */
         lora_host_preempt_current(inst);
     }
+    inst->rt->req_seq = req_seq;   /* 任务归属:受理即绑定发起命令序号,结束上报 TASK_FINISHED 回带 */
     lora_rt_monitor_start(inst, &tgt, req->exec_times);
     lora_host_fill_stat(inst, 0, st);      /* 成功快照:running=1/phase=MONITOR */
     st->result = 0;
@@ -1123,7 +1128,7 @@ void lora_host_monitor_start(LoraInstance *inst, const lora_ap_mg_req_t *req, lo
 
 /* 控守:固定单点长期值守,exec_times=0 允许无限轮(控守专属)。
  * 校验集中放头部:lora_mg_req_validate 返回非 0 统一走拒绝 return(单点填充快照)。 */
-void lora_host_guard_start(LoraInstance *inst, const lora_ap_mg_req_t *req, lora_ap_stat_t *st) {
+void lora_host_guard_start(LoraInstance *inst, const lora_ap_mg_req_t *req, uint16_t req_seq, lora_ap_stat_t *st) {
     uint8_t err = lora_mg_req_validate(inst, req, 1);
     if (err != 0) {
         lora_host_fill_stat(inst, 0, st);  /* 拒绝快照 */
@@ -1140,6 +1145,7 @@ void lora_host_guard_start(LoraInstance *inst, const lora_ap_mg_req_t *req, lora
     if (inst->rt->running) {                       /* 抢占旧任务(含 TX),起跑前清干净 */
         lora_host_preempt_current(inst);
     }
+    inst->rt->req_seq = req_seq;   /* 任务归属:受理即绑定发起命令序号,结束上报 TASK_FINISHED 回带 */
     lora_rt_guard_start(inst, &tgt);
     lora_host_fill_stat(inst, 0, st);      /* 成功快照:running=1/phase=GUARD */
     st->result = 0;
@@ -1238,7 +1244,7 @@ static void lora_tx_step(LoraInstance *inst) {
             st.result   = 1;                        /* 1=失败 */
             st.err_code = AP_KIND_TIMEOUT;          /* TX 超时 */
             st.tick_ms  = HAL_GetTick();
-            ETH_SEND_ERR_DATA(AP_PACKET_TX_STOP_RSP, st.err_code, &st, sizeof(st));
+            ETH_SEND_ERR_DATA_SEQ(AP_PACKET_TX_STOP_RSP, rt->req_seq, st.err_code, &st, sizeof(st));
         }
         rt->irq_status = 0;
         return;
