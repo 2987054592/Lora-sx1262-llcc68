@@ -593,11 +593,13 @@ static void lora_report_hit(LoraInstance *inst, uint8_t phase, uint16_t idx,
         default:                 type = AP_PACKET_CAD_RSP;     break;
     }
     /* Head: RX 成功命中=success；CAD 命中但 RX 无帧=失败(超时)，
-     * payload 仍带 hit，UI 记为"未确认命中"。 */
+     * payload 仍带 hit，UI 记为"未确认命中"。
+     * 带任务级 seq(受理命令时绑定):上位机据此把命中与命令/任务归拢。 */
     if (kind == 1) {
-        ETH_SEND_DATA(type, &hit, sizeof(hit));
+        ETH_SEND_DATA_SEQ(type, rt->req_seq, &hit, sizeof(hit));
     } else {
-        ETH_SEND_ERR_DATA(type, AP_KIND_TIMEOUT, &hit, sizeof(hit));
+        ETH_SEND_ERR_DATA_SEQ(type, rt->req_seq, AP_KIND_TIMEOUT,
+                              &hit, sizeof(hit));
     }
 }
 
