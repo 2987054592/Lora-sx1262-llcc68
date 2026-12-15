@@ -375,26 +375,36 @@ static const char *lora_phase_str(lora_phase_t p) {
 
 /* 动态索引反推(仅 SCAN 用):idx -> 参数组合。
  * 遍历顺序:BW 分组(外层) -> 组内 SF(中层) -> 频率(最内层)。
- * 组块大小 = n_sf × n_freq;组内 rem 除/模 一次拆出 SF 序号与频点序号。 */
+ * 组块大小 = n_sf × 本组频点数;每组步进可不同(finalize 已按组算好 n_freq_group)。 */
 static lora_scan_item_t lora_dyn_at(const ap_lora_runtime_t *rt, uint16_t idx) {
     const lora_scan_config_t *cfg = &rt->dyn_cfg;
     lora_scan_item_t it;
-    uint32_t rem   = idx;
-    uint8_t  g     = 0;
-    uint32_t n_freq = cfg->n_freq;                     /* 单 SF 的频点块大小(组内频点数) */
+    uint32_t rem = idx;
+    uint8_t  g   = 0;
 
-    /* 第①步:定位带宽分组 */
-    while (g < cfg->n_group && rem >= (uint32_t)cfg->group[g].n_sf * n_freq) {
-        rem -= (uint32_t)cfg->group[g].n_sf * n_freq;
+    /* 第①步:定位带宽分组(逐组用本组频点数算块大小) */
+    while (g + 1 < cfg->n_group) {
+        const uint32_t block = (uint32_t)cfg->group[g].n_sf * rt->n_freq_group[g];
+        if (rem < block) {
+            break;
+        }
+        rem -= block;
         g++;
     }
 
+    const uint32_t n_freq = rt->n_freq_group[g];       /* 组内频点数 */
+    const uint32_t step   = cfg->group[g].freq_step ? cfg->group[g].freq_step
+                                                    : cfg->freq_step;
+
     /* 第②步:组内拆 SF 序号与频点序号 */
-    uint32_t sf_off = rem / n_freq;
-    uint32_t f_off  = rem % n_freq;
+    uint32_t sf_off = n_freq ? (rem / n_freq) : 0;
+    uint32_t f_off  = n_freq ? (rem % n_freq) : 0;
+    if (sf_off >= cfg->group[g].n_sf) {
+        sf_off = cfg->group[g].n_sf ? (uint32_t)(cfg->group[g].n_sf - 1) : 0;   /* 越界保护 */
+    }
 
     /* 第③步:组装参数(频率/BW/SF 枚举,其余取默认) */
-    it.freq_hz = cfg->freq_start + f_off * cfg->freq_step;
+    it.freq_hz = cfg->freq_start + f_off * step;
     it.bw      = cfg->group[g].bw;
     it.sf      = cfg->group[g].sf[sf_off];
     it.cr      = LORA_CR_4_6;
@@ -494,17 +504,27 @@ static void lora_rt_run(LoraInstance *inst, lora_phase_t phase,
 }
 
 /* 配置校验 + 裁剪:剔除超范围项(LLCC68 裁 SF12),计算派生量。
+ * 每组步进独立:组内 freq_step=0 时回退全局 freq_step;两者都 0 → 配置非法。
  * 返回 total(每轮条目数);0 表示配置无效。 */
 static uint16_t lora_config_finalize(LoraInstance *inst, lora_scan_config_t *cfg) {
     if (cfg->n_group == 0 || cfg->n_group > LORA_DYN_MAX_GROUP) {
         return 0;
     }
-    if (cfg->freq_step == 0 || cfg->freq_stop < cfg->freq_start) {
+    if (cfg->freq_stop < cfg->freq_start) {
         return 0;
     }
-    uint8_t g, s, keep;
+    uint8_t  g, s, keep;
     uint16_t total_sf = 0;
+    uint16_t n_freq_group[LORA_DYN_MAX_GROUP] = {0};
+
+    /* 逐组:步进回退 → SF 裁剪 → 算本组频点数 */
     for (g = 0; g < cfg->n_group; g++) {
+        if (cfg->group[g].freq_step == 0) {
+            cfg->group[g].freq_step = cfg->freq_step;   /* 组内 0 = 回退全局 */
+        }
+        if (cfg->group[g].freq_step == 0) {
+            return 0;                                   /* 全局与组内都未配步进 */
+        }
         keep = 0;
         /* 裁剪:按「芯片 + 带宽」剔除不支持的 SF
          * (LLCC68: BW125->SF9, BW250->SF10, BW500->SF11;SX1262: SF12) */
@@ -515,26 +535,51 @@ static uint16_t lora_config_finalize(LoraInstance *inst, lora_scan_config_t *cfg
             cfg->group[g].sf[keep++] = sf;
         }
         cfg->group[g].n_sf = keep;
-        total_sf += keep;
+        if (keep > 0) {
+            n_freq_group[g] = (uint16_t)((cfg->freq_stop - cfg->freq_start)
+                                         / cfg->group[g].freq_step + 1);
+            total_sf += keep;
+        }
     }
-    /* 裁剪后组内为空 → 整组剔除,组间紧凑搬移 */
+    /* 裁剪后组内为空 → 整组剔除,组间紧凑搬移(频点数同步搬) */
     keep = 0;
     for (g = 0; g < cfg->n_group; g++) {
         if (cfg->group[g].n_sf > 0) {
-            if (keep != g) cfg->group[keep] = cfg->group[g];
+            if (keep != g) {
+                cfg->group[keep]      = cfg->group[g];
+                n_freq_group[keep]    = n_freq_group[g];
+            }
             keep++;
         }
+    }
+    for (g = keep; g < LORA_DYN_MAX_GROUP; g++) {
+        n_freq_group[g] = 0;
     }
     cfg->n_group = keep;
     if (cfg->n_group == 0 || total_sf == 0) {
         return 0;
     }
-    cfg->n_freq        = (cfg->freq_stop - cfg->freq_start) / cfg->freq_step + 1;
-    cfg->group_total_sf = total_sf;
-    cfg->total         = (uint16_t)(cfg->n_freq * total_sf);
-    if (cfg->total > LORA_DYN_MAX_ITEMS) {
+    /* 一轮总条目 = Σ(各组 n_sf × 本组频点数);各组步进不同,不能再用统一 n_freq 相乘 */
+    uint32_t total      = 0;
+    uint32_t n_freq_max = 0;
+    for (g = 0; g < cfg->n_group; g++) {
+        total += (uint32_t)cfg->group[g].n_sf * n_freq_group[g];
+        if (n_freq_group[g] > n_freq_max) {
+            n_freq_max = n_freq_group[g];
+        }
+    }
+    if (total > LORA_DYN_MAX_ITEMS) {
         return 0;
     }
+    /* 每组的频点数落 runtime:idx 反推按组取,不进 wire 结构 */
+    if (inst->rt != NULL) {
+        for (g = 0; g < LORA_DYN_MAX_GROUP; g++) {
+            inst->rt->n_freq_group[g] = n_freq_group[g];
+        }
+    }
+    cfg->n_freq         = n_freq_max;
+    cfg->group_total_sf = total_sf;
+    cfg->total          = (uint16_t)total;
     return cfg->total;
 }
 

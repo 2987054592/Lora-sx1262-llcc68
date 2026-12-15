@@ -212,13 +212,16 @@ typedef struct {
 #define LORA_DYN_MAX_SF     8   /**< 单分组内 SF 集合上限 */
 #define LORA_DYN_MAX_ITEMS  2048/**< 动态展开总条目上限（idx 反推越界保护） */
 
+#pragma pack(push, 1)
 typedef struct {
-    uint8_t bw;         /**< 带宽 lora_bw_t */
-    uint8_t n_sf;       /**< 组内 SF 个数（裁剪后） */
-    uint8_t sf[8];      /**< SF 集合（裁剪后有效项） */
-} lora_scan_bw_group_t;
+    uint8_t  bw;         /**< 带宽 lora_bw_t */
+    uint8_t  n_sf;       /**< 组内 SF 个数（裁剪后） */
+    uint8_t  sf[8];      /**< SF 集合（裁剪后有效项） */
+    uint32_t freq_step;  /**< 本组扫频步进 Hz（0 = 回退到全局 freq_step） */
+} lora_scan_bw_group_t;  /* 定长 14B */
+#pragma pack(pop)
 
-/* 定长(63字节)：上位机 CAD_REQ 直接 memcpy 下发，MCU 解析同款结构
+/* 定长(79字节)：上位机 CAD_REQ 直接 memcpy 下发，MCU 解析同款结构
  * 注：CAD 四项参数（符号数/检出峰值/最小检出/超时）已升级为芯片级配置，
  * 由独立的 CAD_CFG_REQ 命令下发到所选芯片，SCAN/MONITOR/GUARD 全部沿用，
  * 因此这里不再内嵌。 */
@@ -231,9 +234,9 @@ typedef struct {
     uint8_t  n_group;           /**< 带宽分组数（≤LORA_DYN_MAX_GROUP） */
     lora_scan_bw_group_t group[LORA_DYN_MAX_GROUP];
     /* 派生量（上位机填 0，MCU 侧解析后重算；保持定长不变） */
-    uint32_t n_freq;            /**< 频率点数 */
+    uint32_t n_freq;            /**< 频率点数（派生量：各组中最大的频点数） */
     uint16_t group_total_sf;    /**< Σ 各分组 n_sf（每频点的组合数） */
-    uint16_t total;             /**< 一轮总数 = n_freq × group_total_sf */
+    uint16_t total;             /**< 一轮总数 = Σ(各组 n_sf × 组频点数) */
 } lora_scan_config_t;
 #pragma pack(pop)
 
@@ -256,13 +259,13 @@ typedef struct {
 } lora_ap_cad_cfg_req_t;     /* 定长 8B */
 #pragma pack(pop)
 
-/* SCAN 载荷(64字节定长):CAD_REQ 使用,chip 放首位。
+/* SCAN 载荷(80字节定长):CAD_REQ 使用,chip 放首位。
  * cfg 只含频率范围/步进 + BW/SF 分组 + exec_times,不含任何 CAD 参数。 */
 #pragma pack(push, 1)
 typedef struct {
     uint8_t            chip;   /* 目标芯片号:0=SX1262 1=LLCC68 */
-    lora_scan_config_t cfg;    /* 63B:SCAN 动态参数 */
-} lora_ap_cad_req_t;           /* 定长 64B */
+    lora_scan_config_t cfg;    /* 79B:SCAN 动态参数 */
+} lora_ap_cad_req_t;           /* 定长 80B */
 #pragma pack(pop)
 
 /* MONITOR/GUARD 共用载荷(17字节定长):MONITOR_REQ / GUARD_REQ 使用
@@ -411,6 +414,8 @@ struct _ap_lora_runtime {
 
     const lora_scan_item_t *scan_table;    /**< 【兼容字段】静态扫描表(未用,动态配置后恒为 NULL) */
     lora_scan_config_t      dyn_cfg;       /**< 动态扫描配置(上位机下发,状态机唯一数据源) */
+    uint16_t               n_freq_group[LORA_DYN_MAX_GROUP];
+    /**< 每带宽分组的频点数(finalize 按组步进算出;idx 反推用,不进 wire 结构) */
     lora_scan_result_t     *scan_result;   /**< 扫描结果表(按 LORA_DYN_MAX_ITEMS 预留) */
     uint16_t               table_len;      /**< 当前任务总条目 = dyn_cfg.total(SCAN 载入后同步) */
     uint16_t               table_idx;      /**< SCAN 推进游标 */
