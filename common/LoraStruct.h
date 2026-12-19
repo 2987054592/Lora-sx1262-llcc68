@@ -292,14 +292,15 @@ typedef struct {
     uint8_t chip;            /* 停止目标芯片号:0=SX1262 1=LLCC68 */
 } lora_ap_stop_req_t;           /* 定长 1B */
 
-/* TX 数据定长上限(与 rx_active_buf/上位机定长对齐) */
-#define LORA_TX_PAYLOAD_MAX 32
+/* 载荷定长上限(与 rx_active_buf/上位机定长对齐):255 = LoRa 单包载荷硬上限,
+ * TX_REQ/HIT 帧与两处 runtime 缓冲统一按此定长 */
+#define LORA_TX_PAYLOAD_MAX 255
 
 /* ============================ TX 命令载荷(与 TCP 帧对齐) ============================
  * TX_REQ:上位机下发发射参数+数据,MCU 收到后默认持续发送直到 TX_STOP_REQ。
  * chip 放首位:ApDispatch 按它解析目标实例,不写死芯片。 */
 
-/* TX 发送载荷(48字节定长):TX_REQ 使用 */
+/* TX 发送载荷(271字节定长):TX_REQ 使用 */
 #pragma pack(push, 1)
 typedef struct {
     uint8_t  chip;          /* 目标芯片号:0=SX1262 1=LLCC68 */
@@ -315,7 +316,7 @@ typedef struct {
     uint16_t interval_ms;   /* 发送间隔 ms(0=用默认 200ms) */
     uint8_t  payload_len;   /* 实际数据长度 */
     uint8_t  payload[LORA_TX_PAYLOAD_MAX]; /* 发送数据(定长) */
-} lora_ap_tx_req_t;           /* 定长 48B */
+} lora_ap_tx_req_t;           /* 定长 271B */
 #pragma pack(pop)
 
 /* TX 命令应答/停止结果(13字节定长):TX_RSP / TX_STOP_RSP 携带
@@ -388,7 +389,7 @@ typedef struct {
                             *   RX_DONE/CRC_ERR/HEADER_ERR/TIMEOUT/CAD_DETECTED... */
     uint8_t  data_len;     /* 原始负载字节数(≤LORA_TX_PAYLOAD_MAX);kind=2 未解出帧时为 0 */
     uint8_t  data[LORA_TX_PAYLOAD_MAX]; /* 原始负载(定长, 未满补 0) */
-} lora_ap_hit_t;           /* 定长 26+2+1+32=61B */
+} lora_ap_hit_t;           /* 定长 26+2+1+255=284B */
 #pragma pack(pop)
 
 /* ============================ 运行时（与实例双向指针互指，1:1） ============================ */
