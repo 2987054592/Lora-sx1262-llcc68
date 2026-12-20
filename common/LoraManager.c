@@ -354,7 +354,7 @@ static const char *lora_cr_str(lora_cr_t cr) {
  * 区别只在"游标 + 轮数":
  *     SCAN    : table_idx 全表推进,1 轮结束
  *     MONITOR : 固定单点 tgt_item,有限轮数(round_limit)
- *     GUARD   : 固定单点 tgt_item,无限轮数(round_limit=0)
+ *     GUARD   : 固定单点 tgt_item,round_limit=0 无限轮,>0 有限轮跑满收尾
  * 单点模式完全独立:不经动态表,上位机直接下发完整参数集。
  * 子状态由 rt->radio 表达:CAD=正等 CAD 事件; RX=命中后正等收包/超时。
  * 软超时兜底:业务任务按 rx_timeout_ms 带超时等通知,超时空转一次,
@@ -863,7 +863,7 @@ static void lora_rt_next(LoraInstance *inst) {
                        (unsigned)rt->round_cnt, (unsigned long)rt->tgt_item.freq_hz);
                 lora_rt_finish(inst);
             } else {
-                lora_rt_fire(inst);   /* 还是固定单点项,永不停止 */
+                lora_rt_fire(inst);   /* round_limit=0 时无上限,永远重挂 */
             }
             break;
         }
@@ -886,9 +886,9 @@ void lora_rt_monitor_start(LoraInstance *inst, const lora_scan_item_t *tgt, uint
     lora_rt_run(inst, LORA_PHASE_MONITOR, tgt, rounds);
 }
 
-/* 控守:固定单点项长期值守(round_limit=0 = 无限轮) */
-void lora_rt_guard_start(LoraInstance *inst, const lora_scan_item_t *tgt) {
-    lora_rt_run(inst, LORA_PHASE_GUARD, tgt, 0);
+/* 控守:固定单点项值守,rounds=0 = 无限轮,>0 = 有限轮跑完收尾 */
+void lora_rt_guard_start(LoraInstance *inst, const lora_scan_item_t *tgt, uint16_t rounds) {
+    lora_rt_run(inst, LORA_PHASE_GUARD, tgt, rounds);
 }
 
 /* ============================ 上位机命令入口(TcpDataProcess 分发调用) ============================
@@ -1173,7 +1173,7 @@ void lora_host_monitor_start(LoraInstance *inst, const lora_ap_mg_req_t *req, ui
     st->result = 0;
 }
 
-/* 控守:固定单点长期值守,exec_times=0 允许无限轮(控守专属)。
+/* 控守:固定单点值守,exec_times=0 允许无限轮,>0 有限轮跑满后自动收尾(回 TASK_FINISHED)。
  * 校验集中放头部:lora_mg_req_validate 返回非 0 统一走拒绝 return(单点填充快照)。 */
 void lora_host_guard_start(LoraInstance *inst, const lora_ap_mg_req_t *req, uint16_t req_seq, lora_ap_stat_t *st) {
     uint8_t err = lora_mg_req_validate(inst, req, 1);
@@ -1193,7 +1193,7 @@ void lora_host_guard_start(LoraInstance *inst, const lora_ap_mg_req_t *req, uint
         lora_host_preempt_current(inst);
     }
     inst->rt->req_seq = req_seq;   /* 任务归属:受理即绑定发起命令序号,结束上报 TASK_FINISHED 回带 */
-    lora_rt_guard_start(inst, &tgt);
+    lora_rt_guard_start(inst, &tgt, req->exec_times);
     lora_host_fill_stat(inst, 0, st);      /* 成功快照:running=1/phase=GUARD */
     st->result = 0;
 }

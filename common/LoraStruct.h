@@ -283,7 +283,7 @@ typedef struct {
     uint16_t sync_word;   /* 同步字 */
     uint8_t  crc;         /* CRC 开关 0/1 */
     uint8_t  pkt_len;     /* 包长(载荷长度) */
-    uint16_t exec_times;  /* 执行次数:MONITOR 必>0;GUARD 0=无限 */
+    uint16_t exec_times;  /* 执行次数:MONITOR 必>0;GUARD 0=无限,>0=有限轮 */
 } lora_ap_mg_req_t;       /* 定长 17B */
 #pragma pack(pop)
 

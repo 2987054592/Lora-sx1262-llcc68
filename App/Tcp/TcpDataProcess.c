@@ -249,7 +249,7 @@ static void ApDispatch(ap_lora_packet_type_t type, uint16_t seq,
             break;
         }
         case AP_PACKET_GUARD_REQ: {
-            /* 控守:完整参数单点长期值守(exec_times=0 无限轮);返回 GUARD_RSP + 快照 */
+            /* 控守:完整参数单点值守(exec_times=0 无限轮,>0 有限轮);返回 GUARD_RSP + 快照 */
             lora_ap_mg_req_t req;
             lora_ap_stat_t   st;
             LoraInstance    *inst;
@@ -624,12 +624,6 @@ void EthTcpSendTaskLoop(void) {
                 break;
             }
             int sock = EthTcpGetSock();
-            {
-                static uint32_t s_tx_frames = 0;
-                s_tx_frames++;
-                printf("ETH TX #%lu bytes=%u sock=%d\r\n",
-                       (unsigned long)s_tx_frames, (unsigned)totalLen, sock);
-            }
             if (sock >= 0) {
                 /* TCP 可能只发出去一部分：必须把剩余字节补发完整，
                  * 否则后面的帧会跟着错位/截断。 */
