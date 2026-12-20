@@ -58,7 +58,9 @@ const osThreadAttr_t EthTcpConnectTask_attributes = {
 const osThreadAttr_t EthTcpSendTask_attributes = {
     .name = "EthTcpSendTask",
     .stack_size = 512 * 4,
-    .priority = osPriorityNormal,
+    /* 发送任务必须高于芯片业务任务(Normal)：CAD 命中突发时业务任务持续抢 CPU，
+     * 发送任务排不空队列会直接丢命中帧（现场 ETH TX DROP）。 */
+    .priority = osPriorityAboveNormal,
 };
 const osThreadAttr_t EthTcpReceiveTask_attributes = {
     .name = "EthTcpReceiveTask",

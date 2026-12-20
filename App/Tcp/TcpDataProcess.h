@@ -14,9 +14,14 @@
 
 /* StreamBuffer: 网口收到原始字节(接收 → 处理) */
 #define TCP_RX_STREAM_SIZE  1024
-/* Queue: 待发送的完整帧(处理 → 发送), 元素 512 字节 */
-#define TCP_TX_ITEM_SIZE    512
-#define TCP_TX_QUEUE_LEN    4
+/* Queue: 待发送的完整帧(处理 → 发送)。
+ * 最长帧 = AP_HEADER(8) + ap_result(3) + lora_ap_hit_t(284) = 295B，元素取 320B 留余量。
+ * 控守/扫描 CAD 命中可能连续突发，队列加深到 64 帧（约 20KB），避免队列满丢命中帧。 */
+#define TCP_TX_ITEM_SIZE    320
+#define TCP_TX_QUEUE_LEN    32
+/* 一次 send 合并发送的字节上限：队列里连续多帧打成一包发出，
+ * 避免每帧一次 send 被 TCP 延迟确认/Nagle 拖慢导致队列堆积丢帧。 */
+#define TCP_TX_BATCH_SIZE   2048
 
 extern StreamBufferHandle_t tcp_rx_stream;
 extern QueueHandle_t        tcp_tx_queue;

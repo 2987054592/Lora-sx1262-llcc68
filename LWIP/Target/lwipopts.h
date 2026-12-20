@@ -54,11 +54,20 @@
 /*----- Value in opt.h for LWIP_DNS_SECURE: (LWIP_DNS_SECURE_RAND_XID | LWIP_DNS_SECURE_NO_MULTIPLE_OUTSTANDING | LWIP_DNS_SECURE_RAND_SRC_PORT) -*/
 #define LWIP_DNS_SECURE 7
 /*----- Value in opt.h for TCP_SND_QUEUELEN: (4*TCP_SND_BUF + (TCP_MSS - 1))/TCP_MSS -----*/
-#define TCP_SND_QUEUELEN 9
+/* 默认 TCP_SND_BUF=2*536=1072B，只够 ~3 帧 295B 命中，第 4 帧开始 send() 阻塞，
+ * 发送任务卡死导致后续命中全部积压/丢失。这里扩大发送缓冲与段队列。 */
+#define TCP_MSS 1460
+#define TCP_SND_BUF 8192
+#define TCP_SND_QUEUELEN 40
 /*----- Value in opt.h for TCP_SNDLOWAT: LWIP_MIN(LWIP_MAX(((TCP_SND_BUF)/2), (2 * TCP_MSS) + 1), (TCP_SND_BUF) - 1) -*/
-#define TCP_SNDLOWAT 1071
+#define TCP_SNDLOWAT 2048
 /*----- Value in opt.h for TCP_SNDQUEUELOWAT: LWIP_MAX(TCP_SND_QUEUELEN)/2, 5) -*/
-#define TCP_SNDQUEUELOWAT 5
+#define TCP_SNDQUEUELOWAT 16
+#define TCP_WND 5840
+#define MEMP_NUM_TCP_SEG 40
+#define MEM_SIZE 8192
+/* TCP_MSS 放大后单个 pbuf 池元素变大，8 个池 pbuf 已足够接收主机命令/ACK */
+#define PBUF_POOL_SIZE 8
 /*----- Value in opt.h for TCP_WND_UPDATE_THRESHOLD: LWIP_MIN(TCP_WND/4, TCP_MSS*4) -----*/
 #define TCP_WND_UPDATE_THRESHOLD 536
 /*----- Value in opt.h for LWIP_NETIF_LINK_CALLBACK: 0 -----*/

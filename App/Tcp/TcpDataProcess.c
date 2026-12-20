@@ -75,6 +75,13 @@ uint8_t EthTcpConnect(void) {
         return 1; // 连接失败
     }
 
+    /* 关闭 Nagle：命中帧只有 ~295B，逐帧 send 时 Nagle + 对端延迟 ACK
+     * 会让每帧白等几十 ms，突发上报直接把发送队列灌满丢帧。 */
+    {
+        int nodelay = 1;
+        setsockopt(sock, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
+    }
+
     g_tcp_sock = sock;
     return 0; // 连接成功
 }
@@ -536,8 +543,16 @@ static int ApTxEnqueue(ap_lora_packet_type_t type, uint16_t seq,
     if (plen > 0 && payload != NULL) {
         memcpy(frame + AP_HEADER_SIZE + result_len, payload, plen);
     }
-    if (xQueueSend(tcp_tx_queue, frame, 0) != pdPASS) {
-        return -1;   /* 队列满(非阻塞)：Result 无法表达"包没发出去"，仍靠丢弃计数 */
+    /* 命中上报是突发流：队列满时等待发送任务排出空位，避免直接丢帧；
+     * 仍失败才丢弃并打印计数（此前完全静默，现场表现为上位机少收很多命中）。 */
+    if (xQueueSend(tcp_tx_queue, frame, pdMS_TO_TICKS(100)) != pdPASS) {
+        static uint32_t s_tx_drop_cnt = 0;
+        s_tx_drop_cnt++;
+        if (s_tx_drop_cnt <= 5 || (s_tx_drop_cnt % 50) == 0) {
+            printf("ETH TX DROP type=%u drops=%lu\r\n",
+                   (unsigned)type, (unsigned long)s_tx_drop_cnt);
+        }
+        return -1;
     }
     xSemaphoreGive(tcp_tx_sem);   /* 唤醒 Send 任务 */
     return 0;
@@ -582,17 +597,57 @@ void EthTcpProcessTaskLoop(void) {
     }
 }
 
-/* 发送任务: 阻塞等 tx 信号量, 有帧 -> 取出 -> send (消费) */
+/* 发送任务: 阻塞等 tx 信号量, 一次取空队列里已排队的多帧拼成一批 send。
+ * 帧之间本来就是同一条 TCP 流，上位机按 AP_HEADER 的 Length 逐帧切分，
+ * 合并发送不会改变协议语义，但能把突发上报的吞吐拉满。 */
 void EthTcpSendTaskLoop(void) {
+    static uint8_t txbuf[TCP_TX_BATCH_SIZE];
     uint8_t frame[TCP_TX_ITEM_SIZE];
     for (;;) {
         /* 让出CPU, 直到 tx 信号量被 Release 才醒来 */
         xSemaphoreTake(tcp_tx_sem, portMAX_DELAY);
-        if (xQueueReceive(tcp_tx_queue, frame, 0) == pdPASS) {
+        for (;;) {
+            uint16_t totalLen = 0;
+            /* 一次尽量把队列里连续的帧装进 txbuf（留出一个元素的空间防越界） */
+            while (totalLen + TCP_TX_ITEM_SIZE <= TCP_TX_BATCH_SIZE) {
+                if (xQueueReceive(tcp_tx_queue, frame, 0) != pdPASS) {
+                    break;
+                }
+                uint16_t flen = ApGetLength(frame);
+                if (flen == 0 || flen > TCP_TX_ITEM_SIZE) {
+                    continue;
+                }
+                memcpy(txbuf + totalLen, frame, flen);
+                totalLen = (uint16_t)(totalLen + flen);
+            }
+            if (totalLen == 0) {
+                break;
+            }
             int sock = EthTcpGetSock();
-            uint16_t total = ApGetLength(frame);
-            if (sock >= 0 && total > 0 && send(sock, frame, total, 0) != total) {
-                printf("ETH TCP SEND FAILED\r\n");
+            {
+                static uint32_t s_tx_frames = 0;
+                s_tx_frames++;
+                printf("ETH TX #%lu bytes=%u sock=%d\r\n",
+                       (unsigned long)s_tx_frames, (unsigned)totalLen, sock);
+            }
+            if (sock >= 0) {
+                /* TCP 可能只发出去一部分：必须把剩余字节补发完整，
+                 * 否则后面的帧会跟着错位/截断。 */
+                uint16_t sent = 0;
+                while (sent < totalLen) {
+                    int n = send(sock, txbuf + sent, totalLen - sent, 0);
+                    if (n <= 0) {
+                        printf("ETH TCP SEND FAILED total=%u sent=%u\r\n",
+                               (unsigned)totalLen, (unsigned)sent);
+                        EthTcpSockReset();
+                        break;
+                    }
+                    sent = (uint16_t)(sent + n);
+                }
+            }
+            /* 队列里还有剩余（超过一批）就立刻继续发，不等下次信号量 */
+            if (uxQueueMessagesWaiting(tcp_tx_queue) == 0) {
+                break;
             }
         }
     }
