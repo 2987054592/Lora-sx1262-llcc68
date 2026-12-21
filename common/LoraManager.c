@@ -468,7 +468,7 @@ static const char *lora_cr_str(lora_cr_t cr) {
  * 区别只在"游标 + 轮数":
  *     SCAN    : table_idx 全表推进,1 轮结束
  *     MONITOR : 固定单点 tgt_item,有限轮数(round_limit)
- *     GUARD   : 固定单点 tgt_item,无限轮数(round_limit=0)
+ *     GUARD   : 固定单点 tgt_item,round_limit=0 无限轮,>0 有限轮跑满收尾
  * 单点模式完全独立:不经动态表,上位机直接下发完整参数集。
  * 子状态由 rt->radio 表达:CAD=正等 CAD 事件; RX=命中后正等收包/超时。
  * 软超时兜底:业务任务按 rx_timeout_ms 带超时等通知,超时空转一次,
@@ -489,26 +489,36 @@ static const char *lora_phase_str(lora_phase_t p) {
 
 /* 动态索引反推(仅 SCAN 用):idx -> 参数组合。
  * 遍历顺序:BW 分组(外层) -> 组内 SF(中层) -> 频率(最内层)。
- * 组块大小 = n_sf × n_freq;组内 rem 除/模 一次拆出 SF 序号与频点序号。 */
+ * 组块大小 = n_sf × 本组频点数;每组步进可不同(finalize 已按组算好 n_freq_group)。 */
 static lora_scan_item_t lora_dyn_at(const ap_lora_runtime_t *rt, uint16_t idx) {
     const lora_scan_config_t *cfg = &rt->dyn_cfg;
     lora_scan_item_t it;
-    uint32_t rem   = idx;
-    uint8_t  g     = 0;
-    uint32_t n_freq = cfg->n_freq;                     /* 单 SF 的频点块大小(组内频点数) */
+    uint32_t rem = idx;
+    uint8_t  g   = 0;
 
-    /* 第①步:定位带宽分组 */
-    while (g < cfg->n_group && rem >= (uint32_t)cfg->group[g].n_sf * n_freq) {
-        rem -= (uint32_t)cfg->group[g].n_sf * n_freq;
+    /* 第①步:定位带宽分组(逐组用本组频点数算块大小) */
+    while (g + 1 < cfg->n_group) {
+        const uint32_t block = (uint32_t)cfg->group[g].n_sf * rt->n_freq_group[g];
+        if (rem < block) {
+            break;
+        }
+        rem -= block;
         g++;
     }
 
+    const uint32_t n_freq = rt->n_freq_group[g];       /* 组内频点数 */
+    const uint32_t step   = cfg->group[g].freq_step ? cfg->group[g].freq_step
+                                                    : cfg->freq_step;
+
     /* 第②步:组内拆 SF 序号与频点序号 */
-    uint32_t sf_off = rem / n_freq;
-    uint32_t f_off  = rem % n_freq;
+    uint32_t sf_off = n_freq ? (rem / n_freq) : 0;
+    uint32_t f_off  = n_freq ? (rem % n_freq) : 0;
+    if (sf_off >= cfg->group[g].n_sf) {
+        sf_off = cfg->group[g].n_sf ? (uint32_t)(cfg->group[g].n_sf - 1) : 0;   /* 越界保护 */
+    }
 
     /* 第③步:组装参数(频率/BW/SF 枚举,其余取默认) */
-    it.freq_hz = cfg->freq_start + f_off * cfg->freq_step;
+    it.freq_hz = cfg->freq_start + f_off * step;
     it.bw      = cfg->group[g].bw;
     it.sf      = cfg->group[g].sf[sf_off];
     it.cr      = LORA_CR_4_6;
@@ -608,17 +618,27 @@ static void lora_rt_run(LoraInstance *inst, lora_phase_t phase,
 }
 
 /* 配置校验 + 裁剪:剔除超范围项(LLCC68 裁 SF12),计算派生量。
+ * 每组步进独立:组内 freq_step=0 时回退全局 freq_step;两者都 0 → 配置非法。
  * 返回 total(每轮条目数);0 表示配置无效。 */
 static uint16_t lora_config_finalize(LoraInstance *inst, lora_scan_config_t *cfg) {
     if (cfg->n_group == 0 || cfg->n_group > LORA_DYN_MAX_GROUP) {
         return 0;
     }
-    if (cfg->freq_step == 0 || cfg->freq_stop < cfg->freq_start) {
+    if (cfg->freq_stop < cfg->freq_start) {
         return 0;
     }
-    uint8_t g, s, keep;
+    uint8_t  g, s, keep;
     uint16_t total_sf = 0;
+    uint16_t n_freq_group[LORA_DYN_MAX_GROUP] = {0};
+
+    /* 逐组:步进回退 → SF 裁剪 → 算本组频点数 */
     for (g = 0; g < cfg->n_group; g++) {
+        if (cfg->group[g].freq_step == 0) {
+            cfg->group[g].freq_step = cfg->freq_step;   /* 组内 0 = 回退全局 */
+        }
+        if (cfg->group[g].freq_step == 0) {
+            return 0;                                   /* 全局与组内都未配步进 */
+        }
         keep = 0;
         /* 裁剪:按「芯片 + 带宽」剔除不支持的 SF
          * (LLCC68: BW125->SF9, BW250->SF10, BW500->SF11;SX1262: SF12) */
@@ -629,26 +649,51 @@ static uint16_t lora_config_finalize(LoraInstance *inst, lora_scan_config_t *cfg
             cfg->group[g].sf[keep++] = sf;
         }
         cfg->group[g].n_sf = keep;
-        total_sf += keep;
+        if (keep > 0) {
+            n_freq_group[g] = (uint16_t)((cfg->freq_stop - cfg->freq_start)
+                                         / cfg->group[g].freq_step + 1);
+            total_sf += keep;
+        }
     }
-    /* 裁剪后组内为空 → 整组剔除,组间紧凑搬移 */
+    /* 裁剪后组内为空 → 整组剔除,组间紧凑搬移(频点数同步搬) */
     keep = 0;
     for (g = 0; g < cfg->n_group; g++) {
         if (cfg->group[g].n_sf > 0) {
-            if (keep != g) cfg->group[keep] = cfg->group[g];
+            if (keep != g) {
+                cfg->group[keep]      = cfg->group[g];
+                n_freq_group[keep]    = n_freq_group[g];
+            }
             keep++;
         }
+    }
+    for (g = keep; g < LORA_DYN_MAX_GROUP; g++) {
+        n_freq_group[g] = 0;
     }
     cfg->n_group = keep;
     if (cfg->n_group == 0 || total_sf == 0) {
         return 0;
     }
-    cfg->n_freq        = (cfg->freq_stop - cfg->freq_start) / cfg->freq_step + 1;
-    cfg->group_total_sf = total_sf;
-    cfg->total         = (uint16_t)(cfg->n_freq * total_sf);
-    if (cfg->total > LORA_DYN_MAX_ITEMS) {
+    /* 一轮总条目 = Σ(各组 n_sf × 本组频点数);各组步进不同,不能再用统一 n_freq 相乘 */
+    uint32_t total      = 0;
+    uint32_t n_freq_max = 0;
+    for (g = 0; g < cfg->n_group; g++) {
+        total += (uint32_t)cfg->group[g].n_sf * n_freq_group[g];
+        if (n_freq_group[g] > n_freq_max) {
+            n_freq_max = n_freq_group[g];
+        }
+    }
+    if (total > LORA_DYN_MAX_ITEMS) {
         return 0;
     }
+    /* 每组的频点数落 runtime:idx 反推按组取,不进 wire 结构 */
+    if (inst->rt != NULL) {
+        for (g = 0; g < LORA_DYN_MAX_GROUP; g++) {
+            inst->rt->n_freq_group[g] = n_freq_group[g];
+        }
+    }
+    cfg->n_freq         = n_freq_max;
+    cfg->group_total_sf = total_sf;
+    cfg->total          = (uint16_t)total;
     return cfg->total;
 }
 
@@ -689,18 +734,33 @@ static void lora_report_hit(LoraInstance *inst, uint8_t phase, uint16_t idx,
     hit.last_seen_ms = res->last_seen_ms;
     hit.round_cnt   = rt->round_hits;   /* 当前任务累计 RX 成功次数(每收到一帧 +1) */
 
+    /* P0#4:原样透传本次 RX 事件位图 + 原始负载。
+     * kind=1(RX 成功):data 有效;kind=2(未解出帧):data_len=0,数据区补 0。
+     * 调用现场 rx_active_buf/rx_len/irq_status 均为最新(消费清零在 lora_rt_step 末尾)。 */
+    hit.tag      = rt->irq_status;
+    hit.data_len = (kind == 1) ? rt->rx_len : 0;
+    if (hit.data_len > (uint8_t)sizeof(hit.data)) {
+        hit.data_len = (uint8_t)sizeof(hit.data);
+    }
+    if (hit.data_len != 0) {
+        memcpy(hit.data, rt->rx_active_buf, hit.data_len);
+    }
+
     ap_lora_packet_type_t type;
     switch (phase) {
         case LORA_PHASE_MONITOR: type = AP_PACKET_MONITOR_RSP; break;
         case LORA_PHASE_GUARD:   type = AP_PACKET_GUARD_RSP;   break;
         default:                 type = AP_PACKET_CAD_RSP;     break;
     }
-    /* 信封: RX 成功命中=success/kind=1；CAD 命中但 RX 无帧=失败/kind=2(超时)，
-     * payload 仍带 hit，UI 记为"未确认命中"。 */
-    EthTcpSendPacket(type,
-                     (kind == 1) ? AP_RESULT_SUCCESS : AP_RESULT_FAILURE,
-                     (kind == 1) ? AP_KIND_RX_HIT : AP_KIND_TIMEOUT,
-                     (const uint8_t *)&hit, sizeof(hit));
+    /* Head: RX 成功命中=success；CAD 命中但 RX 无帧=失败(超时)，
+     * payload 仍带 hit，UI 记为"未确认命中"。
+     * 带任务级 seq(受理命令时绑定):上位机据此把命中与命令/任务归拢。 */
+    if (kind == 1) {
+        ETH_SEND_DATA_SEQ(type, rt->req_seq, &hit, sizeof(hit));
+    } else {
+        ETH_SEND_ERR_DATA_SEQ(type, rt->req_seq, AP_KIND_TIMEOUT,
+                              &hit, sizeof(hit));
+    }
 }
 
 /* 通用步进:消费一次业务通知(CAD 事件 / RX 事件 / 软超时空转) */
@@ -768,8 +828,9 @@ static void lora_rt_step(LoraInstance *inst) {
                 lora_ap_stat_t st;
                 lora_host_fill_stat(inst, 1, &st);   /* 1=任务结束汇总 */
                 st.result   = 1;                     /* 1=异常结束 */
-                st.err_code = 6;                     /* 6=芯片卡死(连续 CAD 超时) */
-                ETH_SEND_STAT(AP_PACKET_TASK_FINISHED, st);
+                st.err_code = AP_KIND_CHIP_STUCK;  /* 芯片卡死(连续 CAD 超时) */
+                ETH_SEND_ERR_DATA_SEQ(AP_PACKET_TASK_FINISHED, rt->req_seq,
+                                      st.err_code, &st, sizeof(st));
                 lora_host_preempt_current(inst);     /* 统一清理:STANDBY + 清残留事件/通知 */
             } else {
                 lora_rt_fire(inst);
@@ -850,7 +911,12 @@ static void lora_rt_finish(LoraInstance *inst) {
     /* 上位机逐命令驱动:模式自然结束只停不停带,并上报一次汇总快照 */
     lora_ap_stat_t st;
     lora_host_fill_stat(inst, 1, &st); /* 1=模式结束汇总 */
-    ETH_SEND_STAT(AP_PACKET_TASK_FINISHED, st);
+    if (st.result == 0) {
+        ETH_SEND_DATA_SEQ(AP_PACKET_TASK_FINISHED, inst->rt->req_seq, &st, sizeof(st));
+    } else {
+        ETH_SEND_ERR_DATA_SEQ(AP_PACKET_TASK_FINISHED, inst->rt->req_seq,
+                              st.err_code, &st, sizeof(st));
+    }
     /* 结束清理与 STOP/TX_STOP 对齐(旧版只清 runtime 字段,是切换卡死根因):
      * 不回 STANDBY、不清残留事件/通知的话,IDLE 分支会拿残留事件误重挂
      * 连续 RX,芯片长期挂 RX,后续 TX 在非 STANDBY 态写参数 -> SPI 竞争卡死 */
@@ -910,7 +976,7 @@ static void lora_rt_next(LoraInstance *inst) {
                        (unsigned) rt->round_cnt, (unsigned long) rt->tgt_item.freq_hz);
                 lora_rt_finish(inst);
             } else {
-                lora_rt_fire(inst); /* 还是固定单点项,永不停止 */
+                lora_rt_fire(inst);   /* round_limit=0 时无上限,永远重挂 */
             }
             break;
         }
@@ -933,9 +999,9 @@ void lora_rt_monitor_start(LoraInstance *inst, const lora_scan_item_t *tgt, uint
     lora_rt_run(inst, LORA_PHASE_MONITOR, tgt, rounds);
 }
 
-/* 控守:固定单点项长期值守(round_limit=0 = 无限轮) */
-void lora_rt_guard_start(LoraInstance *inst, const lora_scan_item_t *tgt) {
-    lora_rt_run(inst, LORA_PHASE_GUARD, tgt, 0);
+/* 控守:固定单点项值守,rounds=0 = 无限轮,>0 = 有限轮跑完收尾 */
+void lora_rt_guard_start(LoraInstance *inst, const lora_scan_item_t *tgt, uint16_t rounds) {
+    lora_rt_run(inst, LORA_PHASE_GUARD, tgt, rounds);
 }
 
 /* ============================ 上位机命令入口(TcpDataProcess 分发调用) ============================
@@ -953,7 +1019,7 @@ static void lora_host_fill_tx_stat(LoraInstance *inst, uint8_t kind, lora_ap_tx_
     st->kind     = kind;
     st->result   = 1;                      /* 默认拒绝,接受路径覆盖为 0 */
     st->running  = (rt != NULL && rt->phase == LORA_PHASE_TX && rt->running) ? 1 : 0;
-    st->err_code = 0;
+    st->err_code = 0;                      /* 0=OK(ap_result_kind_t) */
     st->tx_total = rt != NULL ? rt->tx_total : 0;
     st->tick_ms  = HAL_GetTick();
 }
@@ -987,18 +1053,18 @@ static void lora_host_preempt_current(LoraInstance *inst) {
  * MONITOR/GUARD),先自动 stop 旧任务再启动 TX(与上位机"下发即覆盖"一致)。
  * 校验集中放头部:任一非法直接置 err 统一走拒绝 return(不再中途散落 return),
  * 拒绝路径只填充快照一次(result=1 + err_code)。 */
-void lora_host_tx_start(LoraInstance *inst, const lora_ap_tx_req_t *req, lora_ap_tx_stat_t *st) {
+void lora_host_tx_start(LoraInstance *inst, const lora_ap_tx_req_t *req, uint16_t req_seq, lora_ap_tx_stat_t *st) {
     ap_lora_runtime_t *rt = inst != NULL ? inst->rt : NULL;
     uint8_t err = 0;
     if (inst == NULL || rt == NULL) {
-        err = 5;                           /* 无效芯片号 / 无 runtime(与 CAD 等一致) */
+        err = AP_KIND_INVALID_CHIP;      /* 无效芯片号 / 无 runtime(与 CAD 等一致) */
     } else if (req == NULL || req->payload_len == 0 || req->payload_len > LORA_TX_PAYLOAD_MAX) {
-        err = 1;                           /* 缺请求 / 负载长度非法 */
+        err = AP_KIND_INVALID_PARAM;     /* 缺请求 / 负载长度非法 */
     } else if (req->freq_hz == 0 || req->sf < LORA_SF_5 ||
                req->sf > lora_sf_max_for(inst->chip, (lora_bw_t)req->bw) ||
                (req->bw != LORA_BW_125K && req->bw != LORA_BW_250K && req->bw != LORA_BW_500K) ||
                (req->cr < LORA_CR_4_5 || req->cr > LORA_CR_4_8)) {
-        err = 1;                           /* 调制参数非法 */
+        err = AP_KIND_INVALID_PARAM;     /* 调制参数非法 */
     }
     if (err != 0) {
         lora_host_fill_tx_stat(inst, 0, st);  /* 拒绝快照(result 默认=1) */
@@ -1051,6 +1117,7 @@ void lora_host_tx_start(LoraInstance *inst, const lora_ap_tx_req_t *req, lora_ap
     /* 登记到本芯片 runtime 的 TX 槽,由本芯片 LoraChipTask 的 lora_tx_step 持续发 */
     rt->phase           = LORA_PHASE_TX;
     rt->running         = 1;
+    rt->req_seq         = req_seq;   /* 任务归属:受理即绑定发起命令序号,超时结束上报回带 */
     rt->radio           = LORA_RADIO_IDLE;   /* 首包由 lora_tx_step 立即发出 */
     rt->tx_sent_ms      = 0;
     rt->tx_payload_len  = req->payload_len;
@@ -1110,9 +1177,9 @@ void lora_host_fill_stat(LoraInstance *inst, uint8_t kind, lora_ap_stat_t *st) {
 void lora_host_cad_cfg_start(LoraInstance *inst, const lora_ap_cad_cfg_req_t *req, lora_ap_stat_t *st) {
     uint8_t err = 0;
     if (req == NULL) {
-        err = 1;                           /* 配置非法 */
+        err = AP_KIND_INVALID_PARAM;     /* 配置非法 */
     } else if (req->cad_symb_nb > LORA_CAD_SYMBOL_16) {
-        err = 1;                           /* CAD 符号数越界 */
+        err = AP_KIND_INVALID_PARAM;     /* CAD 符号数越界 */
     }
     if (err != 0) {
         lora_host_fill_stat(inst, 0, st);  /* 拒绝快照 */
@@ -1139,19 +1206,19 @@ void lora_host_cad_cfg_start(LoraInstance *inst, const lora_ap_cad_cfg_req_t *re
 /* CAD 盲扫:与模拟下发同一入口(finalize 裁剪校验 + 载入 runtime)。
  * 决策点:拒绝 exec_times=0(无限轮只有控守允许)。
  * 校验集中放头部:req 空 / 表空 / 轮数非法统一走拒绝 return(单点填充快照)。 */
-void lora_host_cad_start(LoraInstance *inst, const lora_ap_cad_req_t *req, lora_ap_stat_t *st) {
+void lora_host_cad_start(LoraInstance *inst, const lora_ap_cad_req_t *req, uint16_t req_seq, lora_ap_stat_t *st) {
     lora_scan_config_t cfg = {0};
     uint16_t total = 0;
     uint8_t  err   = 0;
     if (req == NULL) {
-        err = 1;                           /* 配置非法 */
+        err = AP_KIND_INVALID_PARAM;     /* 配置非法 */
     } else {
         cfg   = req->cfg;
         total = lora_config_finalize(inst, &cfg);
         if (total == 0) {
-            err = 1;
+            err = AP_KIND_INVALID_PARAM;
         } else if (cfg.exec_times == 0) {
-            err = 2;                       /* 拒绝:SCAN 不允许无限轮(仅 GUARD 可) */
+            err = AP_KIND_INVALID_PARAM;  /* 拒绝:SCAN 不允许无限轮(仅 GUARD 可) */
         }
     }
     if (err != 0) {
@@ -1169,16 +1236,17 @@ void lora_host_cad_start(LoraInstance *inst, const lora_ap_cad_req_t *req, lora_
     /* 裁剪后的配置落 runtime,启动 SCAN */
     inst->rt->dyn_cfg   = cfg;
     inst->rt->table_len = total;
+    inst->rt->req_seq   = req_seq;   /* 任务归属:受理即绑定发起命令序号,结束上报 TASK_FINISHED 回带 */
     lora_rt_scan_start(inst);
     lora_host_fill_stat(inst, 0, st);      /* 成功快照:此刻 running=1/phase=SCAN */
     st->result = 0;
 }
 
 /* MONITOR/GUARD 共用参数校验:完整单点参数集 + 执行次数。
- * 返回 0 合法;非 0 为 err_code(1=参数非法,4=轮数为0)。 */
+ * 返回 0 合法;非 0 为 err_code(ap_result_kind_t:3=参数非法 )。 */
 static uint8_t lora_mg_req_validate(LoraInstance *inst, const lora_ap_mg_req_t *req, uint8_t is_guard) {
     if (req == NULL) {
-        return 1;
+        return AP_KIND_INVALID_PARAM;
     }
     if (req->freq_hz == 0 ||
         req->sf < LORA_SF_5 ||
@@ -1187,10 +1255,10 @@ static uint8_t lora_mg_req_validate(LoraInstance *inst, const lora_ap_mg_req_t *
         (req->cr < LORA_CR_4_5 || req->cr > LORA_CR_4_8) ||
         req->ldro > 1 || req->header > 1 || req->iq > 1 || req->crc > 1 ||
         req->pkt_len == 0 || req->pkt_len > LORA_TX_PAYLOAD_MAX) {
-        return 1;                          /* 参数非法 */
+        return AP_KIND_INVALID_PARAM;    /* 参数非法 */
     }
     if (!is_guard && req->exec_times == 0) {
-        return 4;                          /* MONITOR 必须有限轮数 */
+        return AP_KIND_INVALID_PARAM;    /* MONITOR 必须有限轮数 */
     }
     return 0;
 }
@@ -1198,7 +1266,7 @@ static uint8_t lora_mg_req_validate(LoraInstance *inst, const lora_ap_mg_req_t *
 /* 重点监测:固定单点跑有限轮数。上位机直接下发完整参数集(freq/sf/bw/cr/
  * ldro/header/iq/sync_word/crc/pkt_len/exec_times),不再依赖 lock_idx 或动态表。
  * 校验集中放头部:lora_mg_req_validate 返回非 0 统一走拒绝 return(单点填充快照)。 */
-void lora_host_monitor_start(LoraInstance *inst, const lora_ap_mg_req_t *req, lora_ap_stat_t *st) {
+void lora_host_monitor_start(LoraInstance *inst, const lora_ap_mg_req_t *req, uint16_t req_seq, lora_ap_stat_t *st) {
     uint8_t err = lora_mg_req_validate(inst, req, 0);
     if (err != 0) {
         lora_host_fill_stat(inst, 0, st);  /* 拒绝快照 */
@@ -1215,14 +1283,15 @@ void lora_host_monitor_start(LoraInstance *inst, const lora_ap_mg_req_t *req, lo
     if (inst->rt->running) {                       /* 抢占旧任务(含 TX),起跑前清干净 */
         lora_host_preempt_current(inst);
     }
+    inst->rt->req_seq = req_seq;   /* 任务归属:受理即绑定发起命令序号,结束上报 TASK_FINISHED 回带 */
     lora_rt_monitor_start(inst, &tgt, req->exec_times);
     lora_host_fill_stat(inst, 0, st);      /* 成功快照:running=1/phase=MONITOR */
     st->result = 0;
 }
 
-/* 控守:固定单点长期值守,exec_times=0 允许无限轮(控守专属)。
+/* 控守:固定单点值守,exec_times=0 允许无限轮,>0 有限轮跑满后自动收尾(回 TASK_FINISHED)。
  * 校验集中放头部:lora_mg_req_validate 返回非 0 统一走拒绝 return(单点填充快照)。 */
-void lora_host_guard_start(LoraInstance *inst, const lora_ap_mg_req_t *req, lora_ap_stat_t *st) {
+void lora_host_guard_start(LoraInstance *inst, const lora_ap_mg_req_t *req, uint16_t req_seq, lora_ap_stat_t *st) {
     uint8_t err = lora_mg_req_validate(inst, req, 1);
     if (err != 0) {
         lora_host_fill_stat(inst, 0, st);  /* 拒绝快照 */
@@ -1239,7 +1308,8 @@ void lora_host_guard_start(LoraInstance *inst, const lora_ap_mg_req_t *req, lora
     if (inst->rt->running) {                       /* 抢占旧任务(含 TX),起跑前清干净 */
         lora_host_preempt_current(inst);
     }
-    lora_rt_guard_start(inst, &tgt);
+    inst->rt->req_seq = req_seq;   /* 任务归属:受理即绑定发起命令序号,结束上报 TASK_FINISHED 回带 */
+    lora_rt_guard_start(inst, &tgt, req->exec_times);
     lora_host_fill_stat(inst, 0, st);      /* 成功快照:running=1/phase=GUARD */
     st->result = 0;
 }
@@ -1310,7 +1380,7 @@ static void lora_tx_send_one(LoraInstance *inst) {
  *   radio=TX   : TX_DONE -> radio=IDLE(等下一个 interval 再发)
  *                超过 interval+500ms 仍无 TX_DONE -> 停止 TX 并上报上位机
  * 不使用 while/不阻塞任务,节奏由 LoraChipTask 的 ulTaskNotifyTake 超时控制。
- * 超时不做硬复位:停任务 + AP_PACKET_TX_STOP_RSP(result=1, err_code=6, kind=1)。 */
+ * 超时不做硬复位:停任务 + AP_PACKET_TX_STOP_RSP(result=1, err_code=2=超时, kind=1)。 */
 static void lora_tx_step(LoraInstance *inst) {
     ap_lora_runtime_t *rt = inst->rt;
     if (rt == NULL || !rt->running || rt->phase != LORA_PHASE_TX) {
@@ -1335,9 +1405,9 @@ static void lora_tx_step(LoraInstance *inst) {
             lora_ap_tx_stat_t st;
             lora_host_fill_tx_stat(inst, 1, &st);   /* kind=1:异常结束 */
             st.result   = 1;                        /* 1=失败 */
-            st.err_code = 6;                        /* 6=TX 超时 */
+            st.err_code = AP_KIND_TIMEOUT;          /* TX 超时 */
             st.tick_ms  = HAL_GetTick();
-            ETH_SEND_TXSTAT(AP_PACKET_TX_STOP_RSP, st);
+            ETH_SEND_ERR_DATA_SEQ(AP_PACKET_TX_STOP_RSP, rt->req_seq, st.err_code, &st, sizeof(st));
         }
         rt->irq_status = 0;
         return;

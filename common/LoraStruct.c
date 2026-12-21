@@ -3,7 +3,7 @@
 //
 
 #include "LoraStruct.h"
-
+#include "../../App/Flash/bspFlash.h"
 static uint32_t crc32_table[256];
 static uint8_t crc32_table_init = 0;
 
@@ -28,4 +28,14 @@ uint32_t crc32(const uint8_t *data, uint32_t len) {
         crc = (crc >> 8U) ^ crc32_table[(crc ^ data[i]) & 0xFFU];
     }
     return crc ^ 0xFFFFFFFFUL;
+}
+
+uint8_t lora_device_info_get(lora_device_info_t *out) {
+    if (!EthCfgInit()) return 0;
+    out->fw_version[0] = '1';
+    out->fw_version[1] = '0';
+    out->fw_version[2] = '\0';
+    out->mcu_id = 0x01;
+    out->eth_config = g_ethCfg;
+    return 1;
 }
