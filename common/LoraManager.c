@@ -16,14 +16,17 @@
 
 static ap_lora_runtime_t  s_sx1262_rt;
 static ap_lora_runtime_t  s_llcc68_rt;
-/* 两颗芯片各一扫描结果表(上限对齐动态配置最大条目)。
- * 两芯片都可做 RX/SCAN/MONITOR/GUARD,故各分配一张。
- * 放主 RAM .bss(启动自动清零);运行期读取点均在 lora_rt_run 的 SCAN 分支
- * memset 之后,先写后读,无初始化依赖 */
-static lora_scan_result_t s_sx1262_scan_result[LORA_DYN_MAX_ITEMS];
-static lora_scan_result_t s_llcc68_scan_result[LORA_DYN_MAX_ITEMS];
-static lora_scan_result_t s_sx1_scan_result[LORA_DYN_MAX_ITEMS];
-static lora_scan_result_t s_sx2_scan_result[LORA_DYN_MAX_ITEMS];
+/* 四颗芯片的扫描结果表(每张 LORA_DYN_MAX_ITEMS 项,合计 4×12KB ≈ 48KB)。
+ * 这是本工程最大的静态 RAM 占用。F429 主 RAM 仅 192KB(任务堆已占 96KB),
+ * 放 .bss 直接导致 RAM 段超限(105.84%);故整体迁入 64KB 的 CCMRAM。
+ * 安全条件:扫描结果表纯 CPU 读写,不经过 SPI/DMA/外设,CCMRAM 完全适用。
+ * 注意:CCRAM 段启动代码不会自动清零,所有读取点均在 SCAN 分支
+ * memset 之后(先写后读),LoraInit 里已补一次显式清零兜底。 */
+#define LORA_CCMRAM __attribute__((section(".ccmram")))
+static lora_scan_result_t s_sx1262_scan_result[LORA_DYN_MAX_ITEMS] LORA_CCMRAM;
+static lora_scan_result_t s_llcc68_scan_result[LORA_DYN_MAX_ITEMS] LORA_CCMRAM;
+static lora_scan_result_t s_sx1_scan_result[LORA_DYN_MAX_ITEMS] LORA_CCMRAM;
+static lora_scan_result_t s_sx2_scan_result[LORA_DYN_MAX_ITEMS] LORA_CCMRAM;
 
 /* 由 FreeRtosHandler.c 创建的任务句柄(每颗芯片各一套:IRQ 读数据 + 芯片业务)
  *   IrqTask  : 只读数据(STANDBY + 读 FIFO + 重挂),SPI 只在这里做
@@ -250,6 +253,12 @@ static uint8_t lora_init_extra_sx(void) {
  * 由 LoraInitTask 调用一次;返回 0 = 成功。 */
 uint8_t LoraInit(void) {
     const lora_scan_item_t *it = &s_default_item;
+
+    /* 扫描结果表已迁入 CCMRAM(启动代码不会自动清零),此处显式清零兜底 */
+    memset(s_sx1262_scan_result, 0, sizeof(s_sx1262_scan_result));
+    memset(s_llcc68_scan_result, 0, sizeof(s_llcc68_scan_result));
+    memset(s_sx1_scan_result, 0, sizeof(s_sx1_scan_result));
+    memset(s_sx2_scan_result, 0, sizeof(s_sx2_scan_result));
 
     /* 回调必须在 bind 之前挂好(驱动会把 inst->callBack 拷进 handle,
      * 且 LibDriver 的 init 会检查回调非空;TX 侧不会真正收到包)。

@@ -146,7 +146,10 @@ static void ApDispatch(ap_lora_packet_type_t type, uint16_t seq,
             for (i = 0; i < 4; i++) {
                 if (chips[i] == 0xFF) break;
                 inst = lora_get_by_chip(chips[i]);
-                if (inst != NULL) {
+                /* 只回填 ready 芯片:实例是静态结构体,get_by_chip 永远非 NULL,
+                 * 若 LoraInit 早退(如芯片任务创建失败)实例 id 保持 0,
+                 * 不过滤会把 chip=0 的失败实例当有效芯片上报,上位机无法区分。 */
+                if (inst != NULL && inst->ready) {
                     lora_host_fill_stat(inst, 0, &st.ch[n++]);
                 }
             }
